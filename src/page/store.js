@@ -23,6 +23,7 @@ export async function putDoc(doc) {
   return id;
 }
 export const getDoc = (id) => run('readonly', (store) => store.get(id));
+export const dropDoc = (id) => run('readwrite', (store) => store.delete(id));
 export const clearDocs = () => run('readwrite', (store) => store.clear());
 export async function dropDocsOfTab(tabId) {
   for (const doc of await run('readonly', (store) => store.getAll())) {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { openAttachment, sleep, startBrowser, startMail, until } from './helpers/browser.mjs';
+import { docOf, openAttachment, sleep, startBrowser, startMail, until } from './helpers/browser.mjs';
 
 let mail; let chrome;
 before(async () => { [mail, chrome] = await Promise.all([startMail(), startBrowser()]); });
@@ -19,7 +19,7 @@ async function click(selector) {
 
 test('페이지가 만든 blob 첨부도 열고 내려받기 폴더에는 남기지 않습니다', { timeout: 40_000 }, async () => {
   const page = await openAttachment(chrome.browser, mail.url, '[data-blob="예산.xlsx"]', '예산.xlsx');
-  assert.equal(await page.evaluate(() => document.getElementById('origin').textContent), '127.0.0.1에서 받음');
+  assert.equal(await (await docOf(page)).evaluate(() => document.getElementById('origin').textContent), '127.0.0.1에서 받음');
   assert.deepEqual(await downloaded(), []);
   // 탭을 닫으면 보관한 문서도 지웁니다.
   const count = () => chrome.worker.evaluate(() => new Promise((resolve, reject) => {

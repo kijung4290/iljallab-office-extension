@@ -1,285 +1,277 @@
-import { putDoc, getDoc } from './store.js';
-import { EDITOR_OF, EXTENSIONS, MIME, extensionOf, isSupported, matchesFormat, safeName } from './formats.js';
+/** 여러 문서를 탭으로 묶고 둘을 한 화면에 보여 줍니다. 문서는 저마다 doc.html iframe에서 따로 돕니다. */
+import { ask } from './ask.js';
+import { EDITOR_OF, EXTENSIONS, extensionOf, isSupported, safeName } from './formats.js';
+import { dropDoc, getDoc, putDoc } from './store.js';
 
-const $ = (id) => document.getElementById(id);
+const $ = (query) => document.querySelector(query);
+const [strip, panes, divider, zones] = ['.tabs', '.panes', '.divider', '.drop-zones'].map($);
 const params = new URLSearchParams(location.search);
-const DIRTY = { 'hwp:dirty-changed': Boolean, 'pdf:dirty-changed': Boolean, 'workbook:pending-edits': (count) => count > 0 };
+const GAP = 6;
 
-let doc = null;
-let editor = '';
-let worker = null;
-let dirty = false;
-let initialName = '';
-let toEditor = false;
+/** id → { id, name, editor, dirty, tab, frame } */
+const docs = new Map();
+let active = null;
+/** 한 화면에 보는 두 문서입니다. 다른 탭을 보고 돌아와도 유지합니다. */
+let pair = null;
+let startFrame = null;
+let tabId;
 
-// ── 편집기와 Worker 사이의 다리 ─────────────────────────────
-let nextCall = 1;
-const calls = new Map();
-const listeners = new Map();
-const droppedFiles = new Map();
-
-window.officeBridge = {
-  invoke: (channel, args) => new Promise((resolve, reject) => {
-    const id = nextCall++;
-    calls.set(id, { resolve, reject });
-    try { worker.postMessage({ type: 'invoke', id, channel, args }); } catch (error) { calls.delete(id); reject(error); }
-  }),
-  send(channel, args) {
-    if (DIRTY[channel]) setDirty(DIRTY[channel](args[0]));
-    // 편집기 위에 놓은 문서는 새 탭으로 엽니다. 일잘랩오피스에서도 탭으로 열립니다.
-    if (channel === 'app:open-dropped-files') void openFiles((args[0] ?? []).map((path) => droppedFiles.get(path)).filter(Boolean));
-    else worker.postMessage({ type: 'send', channel, args });
-  },
-  listen(channel, listener) { if (!listeners.has(channel)) listeners.set(channel, new Set()); listeners.get(channel).add(listener); },
-  unlisten(channel, listener) { listeners.get(channel)?.delete(listener); },
-  addFile(file) {
-    const path = `/docs/${crypto.randomUUID()}/${safeName(file.name)}`;
-    droppedFiles.set(path, file);
-    worker.postMessage({ type: 'file', path, bytes: file });
-    return path;
-  },
-  key(event) {
-    if (toEditor || !(event.ctrlKey || event.metaKey) || event.altKey) return false;
-    const action = event.code === 'KeyS' ? (event.shiftKey ? 'save-as' : 'save') : event.shiftKey ? '' : { KeyP: 'print', KeyO: 'open' }[event.code];
-    if (!action) return false;
-    if (!event.repeat) command(action);
-    return true;
-  },
+const paired = (id) => pair !== null && (pair.a === id || pair.b === id);
+const makeFrame = (query) => {
+  const frame = Object.assign(document.createElement('iframe'), { src: `doc.html?${new URLSearchParams(query)}`, allow: 'clipboard-read; clipboard-write; fullscreen' });
+  panes.append(frame);
+  return frame;
 };
 
-function onWorkerMessage({ data }) {
-  if (data.type === 'result') {
-    const call = calls.get(data.id);
-    calls.delete(data.id);
-    if (data.ok) call?.resolve(data.result); else call?.reject(new Error(data.error));
-  } else if (data.type === 'event') {
-    for (const listener of [...listeners.get(data.channel) ?? []]) listener({}, ...data.args);
-  } else if (data.type === 'ask') {
-    Promise.resolve().then(() => asks[data.op](data.args)).then(
-      (result) => worker.postMessage({ type: 'answer', id: data.id, result }),
-      (error) => worker.postMessage({ type: 'answer', id: data.id, error: error?.message ?? String(error) }),
-    );
-  } else if (data.type === 'failed') {
-    console.error(data.error);
-    showStart('편집기를 시작하지 못했습니다. 탭을 새로고침해 보세요.');
+// ── 화면 그리기 ───────────────────────────────────────────
+function place(frame, shown, rect = { left: 0, top: 0, width: 100, height: 100 }, cut = {}) {
+  frame.classList.toggle('shown', shown);
+  frame.style.cssText = shown ? `left:calc(${rect.left}% + ${cut.left ?? 0}px);top:calc(${rect.top}% + ${cut.top ?? 0}px);width:calc(${rect.width}% - ${cut.width ?? 0}px);height:calc(${rect.height}% - ${cut.height ?? 0}px)` : '';
+}
+function render() {
+  const split = paired(active);
+  for (const doc of docs.values()) {
+    const shown = doc.id === active || (split && paired(doc.id));
+    if (shown) doc.frame ??= Object.assign(makeFrame({ doc: doc.id }), { title: doc.name });
+    if (doc.frame) {
+      if (!shown || !split) place(doc.frame, shown);
+      else {
+        const [start, size] = doc.id === pair.a ? [0, pair.ratio * 100] : [pair.ratio * 100, 100 - pair.ratio * 100];
+        const offset = doc.id === pair.a ? 0 : GAP / 2;
+        if (pair.direction === 'side') place(doc.frame, true, { left: start, top: 0, width: size, height: 100 }, { left: offset, width: GAP / 2 });
+        else place(doc.frame, true, { left: 0, top: start, width: 100, height: size }, { top: offset, height: GAP / 2 });
+      }
+      markPaired(doc.frame, split);
+    }
+    doc.tab.classList.toggle('shown', shown);
+    doc.tab.classList.toggle('active', doc.id === active);
+    doc.tab.classList.toggle('paired', paired(doc.id));
+    doc.tab.setAttribute('aria-selected', String(doc.id === active));
+    doc.tab.tabIndex = doc.id === active ? 0 : -1;
+    doc.tab.dataset.editor = doc.editor;
+    doc.tab.title = doc.name;
+    doc.tab.querySelector('.title').textContent = `${doc.dirty ? '● ' : ''}${doc.name}`;
   }
+  divider.hidden = !split;
+  if (split) {
+    const side = pair.direction === 'side';
+    divider.setAttribute('aria-orientation', side ? 'vertical' : 'horizontal');
+    divider.setAttribute('aria-valuenow', String(Math.round(pair.ratio * 100)));
+    const at = `calc(${pair.ratio * 100}% - ${GAP / 2}px)`;
+    divider.style.cssText = side ? `left:${at};top:0;width:${GAP}px;height:100%` : `top:${at};left:0;height:${GAP}px;width:100%`;
+  }
+  if (!docs.size) startFrame ??= makeFrame(params.has('message') ? { message: params.get('message') } : {});
+  else if (startFrame) { startFrame.remove(); startFrame = null; }
+  if (startFrame) place(startFrame, true);
+  $('.strip').hidden = !docs.size;
+  document.body.style.gridTemplateRows = docs.size ? '' : '1fr';
+  $('#split').textContent = split ? '나누기 풀기' : '한 화면에서 보기';
+  const current = docs.get(active);
+  document.title = current ? `${current.dirty ? '● ' : ''}${current.name}` : '일잘랩오피스';
+  const query = new URLSearchParams([...docs.keys()].map((id) => ['doc', id]));
+  history.replaceState(null, '', docs.size ? `?${query}` : location.pathname);
+  sessionStorage.setItem('layout', JSON.stringify({ active, pair }));
+}
+function markPaired(frame, split) { frame.contentDocument?.body?.classList.toggle('paired', split); }
+
+function activate(id, focus = true) {
+  if (!docs.has(id)) return;
+  active = id;
+  render();
+  if (focus) docs.get(id).frame.contentWindow.focus();
+}
+function setPair(a, b, direction = 'side') {
+  if (a === b || !docs.has(a) || !docs.has(b)) return;
+  pair = { a, b, direction, ratio: .5 };
+  if (!paired(active)) active = b;
+  render();
 }
 
-// ── 파일에 쓰기 ───────────────────────────────────────────
-/** 가상 경로마다 이어진 실제 파일입니다. */
-const targets = new Map();
-let picked = null;
-const withOriginal = (name) => name.replace(/(\.[^.]+)$/, ' (원본)$1');
-
-function pickerTypes(filters) {
-  // PDF로 내보내기는 인쇄 창의 'PDF로 저장'으로 하므로 저장 형식 목록에서 뺍니다.
-  const usable = filters.filter(({ extensions }) => editor === 'pdf' || !extensions.includes('pdf'));
-  return usable.flatMap(({ name, extensions }) => {
-    const accept = extensions.filter((ext) => /^[a-z0-9]+$/i.test(ext)).map((ext) => `.${ext}`);
-    return accept.length ? [{ description: name, accept: { [MIME[extensions[0]] ?? 'application/octet-stream']: accept } }] : [];
-  });
+// ── 문서 더하기와 닫기 ─────────────────────────────────────
+async function addDoc(id, show = true) {
+  if (docs.has(id)) { activate(id); return true; }
+  const stored = await getDoc(id);
+  if (!stored) return false;
+  tabId ??= (await chrome.tabs.getCurrent())?.id;
+  // 크롬 탭을 닫을 때 아직 펼치지 않은 문서도 지울 수 있게 적어 둡니다.
+  await putDoc({ ...stored, tabId });
+  const tab = document.createElement('div');
+  tab.className = 'tab';
+  tab.role = 'tab';
+  tab.draggable = true;
+  const close = Object.assign(document.createElement('button'), { type: 'button', className: 'icon-button', textContent: '×', ariaLabel: `${stored.name} 닫기` });
+  tab.append(Object.assign(document.createElement('span'), { className: 'kind' }), Object.assign(document.createElement('span'), { className: 'title' }), close);
+  close.onclick = (event) => { event.stopPropagation(); void closeDoc(id); };
+  tab.onclick = () => activate(id);
+  tab.onauxclick = (event) => { if (event.button === 1) void closeDoc(id); };
+  tab.onkeydown = (event) => {
+    if (event.target !== tab) return;
+    const order = [...docs.keys()];
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (step) { const next = order.at((order.indexOf(id) + step) % order.length); activate(next, false); docs.get(next).tab.focus(); }
+    else if (event.key === 'Enter' || event.key === ' ') activate(id);
+    else if (event.key === 'Delete') void closeDoc(id);
+    else return;
+    event.preventDefault();
+  };
+  tab.oncontextmenu = (event) => { event.preventDefault(); openMenu(id, event.clientX, event.clientY); };
+  tab.ondragstart = (event) => {
+    event.dataTransfer.setData('text/plain', stored.name);
+    event.dataTransfer.effectAllowed = 'move';
+    dragged = id;
+    // 끌기가 시작된 뒤에 화면을 바꿔야 크롬이 끌기를 취소하지 않습니다.
+    if (docs.size > 1) setTimeout(() => { zones.hidden = dragged === null; }, 0);
+  };
+  tab.ondragend = () => { dragged = null; zones.hidden = true; };
+  strip.append(tab);
+  docs.set(id, { id, name: stored.name, editor: EDITOR_OF[extensionOf(stored.name)] ?? '', dirty: false, tab, frame: null });
+  if (show) activate(id);
+  return true;
 }
-/** 파일 선택 창은 방금 누른 동작이 있어야 열립니다. 시간이 지났으면 단추를 한 번 더 눌러 달라고 합니다. */
-async function withGesture(message, button, action) {
-  if (!navigator.userActivation.isActive && await ask({ message, buttons: [button, '취소'] }) !== 0) return null;
-  try { return await action(); } catch (error) {
-    if (error.name === 'AbortError') return null;
+async function closeDoc(id) {
+  const doc = docs.get(id);
+  if (!doc) return;
+  if (doc.dirty) {
+    activate(id);
+    if (await ask({ message: `'${doc.name}'에 저장하지 않은 내용이 있습니다.`, buttons: ['계속 고치기', '저장하지 않고 닫기'], cancelId: 0 }) !== 1) return;
+  }
+  const order = [...docs.keys()];
+  const partner = paired(id) ? (pair.a === id ? pair.b : pair.a) : null;
+  const next = partner ?? order[order.indexOf(id) + 1] ?? order[order.indexOf(id) - 1] ?? null;
+  if (paired(id)) pair = null;
+  doc.frame?.remove();
+  doc.tab.remove();
+  docs.delete(id);
+  params.delete('message');
+  await dropDoc(id);
+  if (active === id) active = next;
+  render();
+}
+
+async function openFiles(files, beside = null) {
+  const supported = files.filter((file) => isSupported(file.name));
+  if (files.length && !supported.length) await ask({ message: 'PDF, HWP, HWPX, XLSX 파일만 열 수 있습니다.', buttons: ['확인'] });
+  const added = [];
+  for (const file of supported) {
+    const id = await putDoc({ name: safeName(file.name), bytes: new Uint8Array(await file.arrayBuffer()), handle: file.handle ?? null, origin: '' });
+    await addDoc(id, false);
+    added.push(id);
+  }
+  if (!added.length) return;
+  activate(added.at(-1));
+  if (beside) setPair(beside, added.at(-1));
+}
+/** 파일 고르기 창은 누른 화면(iframe)에서 열어야 합니다. */
+async function pickFiles(view = window) {
+  const types = [{ description: '문서', accept: { 'application/octet-stream': EXTENSIONS.map((ext) => `.${ext}`) } }];
+  try {
+    const handles = await view.showOpenFilePicker({ multiple: true, types });
+    return await Promise.all(handles.map(async (handle) => Object.assign(await handle.getFile(), { handle })));
+  } catch (error) {
+    if (error.name === 'AbortError') return [];
     throw error;
   }
 }
-const pickSaveFile = (name, filters) => withGesture('저장할 위치를 골라 주세요.', '위치 고르기', () => {
-  const extension = extensionOf(name);
-  const types = pickerTypes(filters ?? [{ name: extension.toUpperCase(), extensions: [extension] }]);
-  const fits = (type) => Object.values(type.accept)[0].includes(`.${extension}`);
-  types.sort((a, b) => fits(b) - fits(a));
-  return showSaveFilePicker({ suggestedName: name, ...(types.length ? { types } : {}) });
-});
-async function writeTo(handle, bytes) {
-  if (await handle.queryPermission({ mode: 'readwrite' }) !== 'granted') {
-    const state = await withGesture(`'${handle.name}'에 저장하려면 크롬에서 수정을 허용해 주세요.`, '계속', () => handle.requestPermission({ mode: 'readwrite' }));
-    if (state !== 'granted') return false;
-  }
-  const stream = await handle.createWritable();
-  try { await stream.write(bytes); await stream.close(); } catch (error) { await stream.abort().catch(() => {}); throw error; }
-  return true;
-}
-
-const asks = {
-  async write({ path, bytes }) {
-    if (path === `/docs/${withOriginal(initialName)}`) {
-      // 형식을 적지 않으면 크롬이 내용을 보고 확장자를 바꿉니다.
-      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      const kept = await chrome.runtime.sendMessage({ type: 'keep-original', url, name: safeName(path) });
-      if (!kept?.ok) throw new Error(`원본을 따로 남기지 못해 저장하지 않았습니다. ${kept?.error ?? ''}`);
-      return true;
-    }
-    const handle = targets.get(path) ?? await pickSaveFile(safeName(path));
-    if (!handle) return false;
-    setStatus('저장하는 중');
-    let saved = false;
-    try { saved = await writeTo(handle, bytes); } finally { if (!saved) setStatus(dirty ? '저장 안 됨' : ''); }
-    if (!saved) return false;
-    targets.set(path, handle);
-    // 새로고침해도 저장한 내용이 열리게 합니다. 다른 형식으로 내보낸 파일은 지금 문서가 아닙니다.
-    if (EDITOR_OF[extensionOf(handle.name)] === editor && !(editor === 'pdf' && path !== `/docs/${initialName}`)) {
-      doc = { ...doc, name: handle.name, bytes, handle };
-      await putDoc(doc);
-      showName();
-    }
-    setStatus('저장됨');
-    return true;
-  },
-  async pickSave({ name, filters }) {
-    picked = await pickSaveFile(extensionOf(name) ? name : `${name}.${extensionOf(doc.name)}`, filters);
-    return picked?.name ?? null;
-  },
-  bindSave({ path }) { targets.set(path, picked); picked = null; },
-  async pickOpen({ filters, multiple }) {
-    const handles = await withGesture('넣을 파일을 골라 주세요.', '파일 고르기', () => showOpenFilePicker({ multiple, types: pickerTypes(filters) }));
-    return Promise.all((handles ?? []).map(async (handle) => {
-      const file = await handle.getFile();
-      return { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) };
-    }));
-  },
-  message: (options) => ask(options),
-  openUrl({ url }) { if (/^(https?|mailto):/.test(url)) void chrome.tabs.create({ url }); },
-  copyText: ({ text }) => navigator.clipboard.writeText(text),
-  print,
-};
-
-async function print({ html, files }) {
-  const urls = [];
-  // 인쇄용 HTML의 CSP는 같은 폴더의 그림만 허용합니다. 여기서는 그림이 blob 주소라 뺍니다. 스크립트는 확장프로그램 CSP가 막습니다.
-  let text = html.replace(/<meta[^>]+Content-Security-Policy[^>]*>/i, '');
-  for (const [name, bytes] of Object.entries(files)) {
-    const url = URL.createObjectURL(new Blob([bytes], { type: /\.svg$/.test(name) ? 'image/svg+xml' : '' }));
-    urls.push(url);
-    text = text.replaceAll(name, url);
-  }
-  const page = URL.createObjectURL(new Blob([text], { type: 'text/html;charset=utf-8' }));
-  const frame = Object.assign(document.createElement('iframe'), { className: 'print-frame', src: page });
-  const title = document.title;
-  try {
-    await new Promise((resolve) => { frame.onload = resolve; document.body.append(frame); });
-    await Promise.all([...frame.contentDocument.images].map((image) => image.decode().catch(() => {})));
-    await frame.contentDocument.fonts.ready;
-    // 'PDF로 저장'의 파일 이름이 됩니다.
-    document.title = frame.contentDocument.title = doc.name.replace(/\.[^.]+$/, '');
-    frame.contentWindow.print();
-  } finally {
-    document.title = title;
-    setTimeout(() => { frame.remove(); [page, ...urls].forEach((url) => URL.revokeObjectURL(url)); }, 1000);
-  }
-}
-
-// ── 화면 ────────────────────────────────────────────────
-function ask({ message, detail = '', buttons, defaultId = 0, cancelId = buttons.length - 1 }) {
-  return new Promise((resolve) => {
-    const dialog = document.createElement('dialog');
-    const row = document.createElement('div');
-    row.className = 'ask-buttons';
-    const finish = (index) => { dialog.close(); dialog.remove(); resolve(index); };
-    buttons.forEach((label, index) => {
-      const button = Object.assign(document.createElement('button'), { type: 'button', textContent: label, className: index === defaultId ? 'button primary' : 'button' });
-      button.onclick = () => finish(index);
-      row.append(button);
-    });
-    dialog.append(Object.assign(document.createElement('h2'), { textContent: message }));
-    if (detail) dialog.append(Object.assign(document.createElement('p'), { textContent: detail }));
-    dialog.append(row);
-    dialog.oncancel = (event) => { event.preventDefault(); finish(cancelId); };
-    document.body.append(dialog);
-    dialog.showModal();
-    row.children[defaultId]?.focus();
-  });
-}
-const setStatus = (text) => { $('status').textContent = text; };
-function setDirty(value) {
-  if (dirty === value) return;
-  dirty = value;
-  if (dirty) setStatus('저장 안 됨'); else if ($('status').textContent === '저장 안 됨') setStatus('');
-  showName();
-}
-function showName() {
-  $('name').textContent = doc.name;
-  document.title = `${dirty ? '● ' : ''}${doc.name}`;
-}
-function showStart(message = '') {
-  document.body.dataset.state = 'start';
-  $('start-message').textContent = message;
-  $('start-message').hidden = !message;
-}
-
-function command(action) {
-  if (action === 'open') void pickAndOpen();
-  else if (editor === 'hwp') window.officeBridge.send('hwp:file-command', [{ save: 'save', 'save-as': 'saveAs', print: 'print' }[action]]);
-  else if (editor === 'pdf' && action !== 'save-as') {
-    // PDF 편집기는 저장과 인쇄 단축키를 스스로 처리합니다. 다시 이쪽으로 넘어오지 않게 하고 눌러 줍니다.
-    const code = action === 'save' ? 'KeyS' : 'KeyP';
-    toEditor = true;
-    const view = $('editor').contentWindow;
-    try { view.dispatchEvent(new view.KeyboardEvent('keydown', { key: code.at(-1).toLowerCase(), code, ctrlKey: true, bubbles: true, cancelable: true })); } finally { toEditor = false; }
-  } else if (editor) worker.postMessage({ type: 'menu', action });
-}
-
-async function openFiles(files) {
-  const supported = files.filter((file) => isSupported(file.name));
-  if (files.length && !supported.length) await ask({ message: 'PDF, HWP, HWPX, XLSX 파일만 열 수 있습니다.', buttons: ['확인'] });
-  for (const [index, file] of supported.entries()) {
-    const id = await putDoc({ name: safeName(file.name), bytes: new Uint8Array(await file.arrayBuffer()), handle: file.handle ?? null, origin: '' });
-    const url = `view.html?doc=${id}`;
-    if (!doc && index === 0) location.replace(url); else await chrome.tabs.create({ url: chrome.runtime.getURL(url) });
-  }
-}
-async function pickAndOpen() {
-  const types = [{ description: '문서', accept: { 'application/octet-stream': EXTENSIONS.map((ext) => `.${ext}`) } }];
-  const handles = await withGesture('열 파일을 골라 주세요.', '파일 고르기', () => showOpenFilePicker({ multiple: true, types }));
-  await openFiles(await Promise.all((handles ?? []).map(async (handle) => Object.assign(await handle.getFile(), { handle }))));
-}
-
-async function boot() {
-  const id = params.get('doc');
-  const stored = id ? await getDoc(id) : null;
-  if (!stored) {
-    showStart(params.get('message') ?? (id ? '닫은 문서는 남겨 두지 않습니다. 메일에서 다시 열거나 파일을 골라 주세요.' : ''));
-    return;
-  }
-  const extension = extensionOf(stored.name);
-  if (!matchesFormat(stored.bytes, extension)) { showStart(`'${stored.name}'의 내용이 ${extension.toUpperCase()} 문서가 아닙니다.`); return; }
-  doc = stored;
-  editor = EDITOR_OF[extension];
-  initialName = doc.name;
-  document.body.dataset.state = 'editor';
-  document.body.dataset.editor = editor;
-  $('origin').textContent = doc.origin ? `${doc.origin}에서 받음` : '';
-  showName();
-  if (doc.handle) targets.set(`/docs/${doc.name}`, doc.handle);
-  doc.tabId = (await chrome.tabs.getCurrent())?.id;
-  await putDoc(doc);
-
-  worker = new Worker(`main-${editor}.js`);
-  worker.onmessage = onWorkerMessage;
-  worker.onerror = (event) => console.error('편집기 Worker 오류', event.message);
-  const resources = await (await fetch('resources.json')).json();
-  worker.postMessage({ type: 'start', name: doc.name, bytes: doc.bytes, local: Boolean(doc.handle), bundledFiles: resources[editor], base: location.href });
-  $('editor').src = `editors/${editor}/index.html`;
-}
-
-for (const button of document.querySelectorAll('[data-command]')) button.onclick = () => command(button.dataset.command);
-addEventListener('keydown', (event) => { if (window.officeBridge.key(event)) event.preventDefault(); });
-addEventListener('beforeunload', (event) => { if (dirty) event.preventDefault(); });
-addEventListener('dragover', (event) => { event.preventDefault(); document.body.classList.add('dragging'); });
-addEventListener('dragleave', (event) => { if (!event.relatedTarget) document.body.classList.remove('dragging'); });
-addEventListener('drop', async (event) => {
-  event.preventDefault();
-  document.body.classList.remove('dragging');
+async function openDropped(transfer) {
   // 끌어 놓은 파일도 원래 자리에 저장할 수 있게 핸들을 받습니다. 이벤트가 끝나기 전에 요청해야 합니다.
-  const items = [...event.dataTransfer.items].filter((item) => item.kind === 'file');
+  const items = [...transfer.items].filter((item) => item.kind === 'file');
   const files = await Promise.all(items.map((item) => {
     const file = item.getAsFile();
     return item.getAsFileSystemHandle().then((handle) => (handle?.kind === 'file' ? Object.assign(file, { handle }) : file), () => file);
   }));
   await openFiles(files.filter(Boolean));
+}
+
+/** doc.html이 부르는 함수입니다. */
+window.workspace = {
+  openFiles, pickFiles, openDropped,
+  update(id, change) {
+    const doc = docs.get(id);
+    if (!doc) return;
+    Object.assign(doc, change);
+    render(); // 막 열린 iframe에 나누기 표시도 붙입니다.
+  },
+  focused(id) { closeMenu(); if (docs.has(id) && active !== id) { active = id; render(); } },
+};
+
+// ── 메뉴, 나누기, 끌기 ──────────────────────────────────────
+let menu = null;
+function closeMenu() { menu?.remove(); menu = null; }
+function openMenu(id, x, y) {
+  closeMenu();
+  menu = Object.assign(document.createElement('div'), { className: 'menu', role: 'menu' });
+  const item = (label, action) => {
+    const button = Object.assign(document.createElement('button'), { type: 'button', role: 'menuitem', textContent: label });
+    button.onclick = () => { closeMenu(); void action(); };
+    menu.append(button);
+  };
+  menu.append(Object.assign(document.createElement('p'), { textContent: '이 탭과 한 화면에서 보기' }));
+  for (const other of docs.values()) if (other.id !== id) item(other.name, () => setPair(id, other.id));
+  item('다른 파일 열기…', async () => openFiles(await pickFiles(), id));
+  if (paired(id)) {
+    item(pair.direction === 'side' ? '위아래로 보기' : '좌우로 보기', () => { pair.direction = pair.direction === 'side' ? 'stack' : 'side'; pair.ratio = .5; activate(id); });
+    item('나누기 풀기', () => { pair = null; render(); });
+  }
+  item('탭 닫기', () => closeDoc(id));
+  document.body.append(menu);
+  menu.style.left = `${Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${Math.min(y, innerHeight - menu.offsetHeight - 8)}px`;
+  menu.querySelector('button').focus();
+}
+addEventListener('pointerdown', (event) => { if (menu && !menu.contains(event.target)) closeMenu(); }, true);
+addEventListener('keydown', (event) => { if (event.key === 'Escape') closeMenu(); });
+
+$('#add').onclick = async () => openFiles(await pickFiles());
+$('#split').onclick = () => {
+  if (paired(active)) { pair = null; render(); return; }
+  const box = $('#split').getBoundingClientRect();
+  openMenu(active, box.right - 220, box.bottom + 4);
+};
+
+function resize(ratio) { pair.ratio = Math.min(.8, Math.max(.2, ratio)); render(); }
+divider.onpointerdown = (event) => { divider.setPointerCapture(event.pointerId); event.preventDefault(); };
+divider.onpointermove = (event) => {
+  if (!divider.hasPointerCapture(event.pointerId)) return;
+  const box = panes.getBoundingClientRect();
+  resize(pair.direction === 'side' ? (event.clientX - box.left) / box.width : (event.clientY - box.top) / box.height);
+};
+divider.ondblclick = () => resize(.5);
+divider.onkeydown = (event) => {
+  const step = { ArrowLeft: -.05, ArrowUp: -.05, ArrowRight: .05, ArrowDown: .05 }[event.key];
+  if (step) { event.preventDefault(); resize(pair.ratio + step); }
+};
+
+let dragged = null;
+for (const zone of zones.children) {
+  zone.ondragover = (event) => { event.preventDefault(); zone.classList.add('over'); };
+  zone.ondragleave = () => zone.classList.remove('over');
+  zone.ondrop = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    zone.classList.remove('over');
+    // 보고 있던 탭을 끌면 다음 탭과 나눕니다.
+    const base = dragged !== active ? active : [...docs.keys()].find((id) => id !== dragged);
+    if (dragged && base) setPair(base, dragged, zone.dataset.direction);
+  };
+}
+addEventListener('dragover', (event) => event.preventDefault());
+addEventListener('drop', (event) => { event.preventDefault(); if (dragged === null) void openDropped(event.dataTransfer); });
+addEventListener('beforeunload', (event) => { if ([...docs.values()].some((doc) => doc.dirty)) event.preventDefault(); });
+
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (sender.id !== chrome.runtime.id || message.type !== 'add-doc' || message.tabId !== tabId) return undefined;
+  addDoc(message.id).then(reply, () => reply(false));
+  return true;
 });
-void boot().catch((error) => { console.error(error); showStart(`문서를 열지 못했습니다. ${error.message}`); });
+
+async function boot() {
+  tabId = (await chrome.tabs.getCurrent())?.id;
+  const ids = params.getAll('doc');
+  for (const id of ids) await addDoc(id, false);
+  if (ids.length && !docs.size) params.set('message', '닫은 문서는 남겨 두지 않습니다. 메일에서 다시 열거나 파일을 골라 주세요.');
+  const saved = JSON.parse(sessionStorage.getItem('layout') ?? 'null');
+  if (saved?.pair && docs.has(saved.pair.a) && docs.has(saved.pair.b)) pair = saved.pair;
+  active = docs.has(saved?.active) ? saved.active : docs.keys().next().value ?? null;
+  render();
+}
+void boot();

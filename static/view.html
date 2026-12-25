@@ -2,24 +2,14 @@
 <html lang="ko">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>일잘랩오피스</title><link rel="icon" href="icons/48.png"><link rel="stylesheet" href="style.css"><script type="module" src="view.js"></script></head>
 <body class="view">
-  <header class="bar">
-    <span class="kind" aria-hidden="true"></span>
-    <span id="name"></span>
-    <span id="origin"></span>
-    <span id="status" role="status"></span>
-    <nav>
-      <button class="button" type="button" data-command="open" title="Ctrl+O">열기</button>
-      <button class="button" type="button" data-command="print" title="Ctrl+P">인쇄</button>
-      <button class="button" type="button" data-command="save-as" title="Ctrl+Shift+S">다른 이름으로 저장</button>
-      <button class="button primary" type="button" data-command="save" title="Ctrl+S">저장</button>
-    </nav>
+  <header class="strip">
+    <div class="tabs" role="tablist" aria-label="연 문서"></div>
+    <button id="add" class="icon-button" type="button" title="문서를 탭으로 추가" aria-label="문서를 탭으로 추가">+</button>
+    <button id="split" class="text-button" type="button">한 화면에서 보기</button>
   </header>
-  <iframe id="editor" title="문서 편집기" allow="clipboard-read; clipboard-write; fullscreen"></iframe>
-  <main class="start">
-    <img src="icons/128.png" alt="" width="72" height="72">
-    <h1>일잘랩오피스</h1>
-    <p id="start-message" role="alert" hidden></p>
-    <div class="drop"><p>PDF, HWP, HWPX, XLSX 파일을 여기에 끌어 놓으세요.</p><button class="button primary" type="button" data-command="open">파일 열기</button></div>
+  <main class="panes">
+    <div class="divider" role="separator" tabindex="0" aria-label="두 문서의 너비 조절" hidden></div>
+    <div class="drop-zones" hidden><div data-direction="side">오른쪽에 나란히</div><div data-direction="stack">아래에 나란히</div></div>
   </main>
 </body>
 </html>

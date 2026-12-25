@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import JSZip from 'jszip';
-import { clickText, fakePickers, frameOf, openAttachment, press, printed, readSaved, shot, startBrowser, startMail, statusIs, until } from './helpers/browser.mjs';
+import { docOf, clickText, fakePickers, frameOf, openAttachment, press, printed, readSaved, shot, startBrowser, startMail, statusIs, until } from './helpers/browser.mjs';
 
 let mail; let chrome;
 before(async () => { [mail, chrome] = await Promise.all([startMail(), startBrowser()]); });
@@ -28,14 +28,14 @@ test('HWPX를 고쳐 Ctrl+S로 저장합니다', { timeout: 50_000 }, async () =
   await press(page, 'KeyS', 'Control');
   await statusIs(page, '저장됨');
   await shot(page, 'hwpx-saved');
-  assert.equal((await page.evaluate(() => window.picks)).length, 1);
+  assert.equal((await (await docOf(page)).evaluate(() => window.picks)).length, 1);
   const zip = await JSZip.loadAsync(await readSaved(page, '신청서.hwpx'));
   assert.match(await zip.file('Contents/section0.xml').async('string'), /EXT-hwpx/);
   // 두 번째 저장은 다시 묻지 않습니다.
   await typeAtStart(page, 'again ');
-  await page.click('[data-command="save"]');
+  await (await docOf(page)).click('[data-command="save"]');
   await statusIs(page, '저장됨');
-  assert.equal((await page.evaluate(() => window.picks)).length, 1);
+  assert.equal((await (await docOf(page)).evaluate(() => window.picks)).length, 1);
   // 새로고침하면 저장한 내용이 열립니다.
   await page.reload();
   const studio = await frameOf(page, '/studio/');
@@ -53,7 +53,7 @@ test('HWP를 고쳐 저장하고 인쇄합니다', { timeout: 50_000 }, async ()
   const { parse } = await import(process.env.KORDOC ?? 'kordoc');
   const parsed = await parse(saved.buffer.slice(saved.byteOffset, saved.byteOffset + saved.length));
   assert.match(parsed.markdown, /EXT-hwp 표 위의 글/);
-  await page.click('[data-command="print"]');
+  await (await docOf(page)).click('[data-command="print"]');
   const editor = await frameOf(page, '/editors/hwp/index.html');
   await until(() => editor.evaluate(() => /1 \/ 1/.test(document.body.innerText)), '인쇄 미리보기');
   await clickText(editor, '인쇄…');

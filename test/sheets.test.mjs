@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import JSZip from 'jszip';
-import { clickText, fakePickers, frameOf, openAttachment, press, printed, readSaved, shot, startBrowser, startMail, statusIs, until } from './helpers/browser.mjs';
+import { docOf, clickText, fakePickers, frameOf, openAttachment, press, printed, readSaved, shot, startBrowser, startMail, statusIs, until } from './helpers/browser.mjs';
 
 let mail; let chrome;
 before(async () => { [mail, chrome] = await Promise.all([startMail(), startBrowser()]); });
@@ -13,7 +13,7 @@ test('셀을 고치면 수식이 다시 계산되고 그대로 저장됩니다',
   await fakePickers(page);
   const sheet = await frameOf(page, '/editors/sheets/');
   await until(() => sheet.evaluate(() => /모두 로드했습니다/.test(document.body.innerText)), '통합 문서');
-  await page.mouse.click(150, 222);
+  await page.mouse.click(150, 260);
   await page.keyboard.type('2000');
   await page.keyboard.press('Enter');
   await statusIs(page, '저장 안 됨');
@@ -28,7 +28,7 @@ test('셀을 고치면 수식이 다시 계산되고 그대로 저장됩니다',
   assert.match(xml, /간식비/);
 
   // 고치자마자 저장해도 엑셀이 열 때 다시 계산하도록 표시합니다.
-  await page.mouse.click(150, 222);
+  await page.mouse.click(150, 260);
   await page.keyboard.type('3000');
   await page.keyboard.press('Enter');
   await press(page, 'KeyS', 'Control');
@@ -38,7 +38,7 @@ test('셀을 고치면 수식이 다시 계산되고 그대로 저장됩니다',
   assert.match(await quick.file('xl/workbook.xml').async('string'), /<calcPr[^>]*fullCalcOnLoad="1"/);
   await new Promise((resolve) => { setTimeout(resolve, 3000); });
   await shot(page, 'sheets-quick');
-  await page.click('[data-command="print"]');
+  await (await docOf(page)).click('[data-command="print"]');
   await new Promise((resolve) => { setTimeout(resolve, 2500); });
   await shot(page, 'sheets-print');
   await clickText(sheet, '인쇄').catch((error) => console.log(error.message));

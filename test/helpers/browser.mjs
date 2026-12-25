@@ -69,7 +69,7 @@ export async function openAttachment(browser, mailUrl, selector, name, log = [])
   await mail.goto(mailUrl);
   await mail.evaluate((query) => document.querySelector(query).click(), selector);
   const page = await until(async () => {
-    for (const candidate of await browser.pages()) if (candidate.url().includes('view.html?doc=') && await candidate.evaluate(() => document.getElementById('name')?.textContent) === name) return candidate;
+    for (const candidate of await browser.pages()) if (candidate.url().includes('view.html?doc=') && await candidate.evaluate(() => document.querySelector('.tab.active .title')?.textContent) === name) return candidate;
     return null;
   }, `${name} 탭`);
   page.on('console', (message) => log.push(`${message.type()} ${message.text()}`));
@@ -78,15 +78,22 @@ export async function openAttachment(browser, mailUrl, selector, name, log = [])
   return page;
 }
 
+/** 지금 쓰는 문서의 화면(doc.html)입니다. */
+export const docOf = (page) => until(async () => {
+  const id = await page.evaluate(() => JSON.parse(sessionStorage.getItem('layout'))?.active);
+  const frame = page.frames().find((item) => item.url().includes(`doc.html?doc=${id}`));
+  return await frame?.evaluate(() => Boolean(document.getElementById('name')?.textContent)) ? frame : null;
+}, '문서 화면');
+
 /** 파일 고르기 창은 자동으로 누를 수 없어, 같은 형식의 진짜 파일 핸들(OPFS)을 돌려주게 합니다. 인쇄 창도 내용만 남깁니다. */
 export async function fakePickers(page) {
-  await page.evaluate(() => {
+  await (await docOf(page)).evaluate(() => {
     window.picks = [];
     window.showSaveFilePicker = async (options) => { window.picks.push(options); return (await navigator.storage.getDirectory()).getFileHandle(options.suggestedName, { create: true }); };
     window.prints = [];
     new MutationObserver((records) => {
       for (const frame of records.flatMap((record) => [...record.addedNodes])) {
-        if (frame.className === 'print-frame') frame.addEventListener('load', () => { frame.contentWindow.print = () => window.prints.push({ title: document.title, images: [...frame.contentDocument.images].map((image) => image.naturalWidth), text: frame.contentDocument.body.innerText, html: frame.contentDocument.body.innerHTML.length }); }, { once: true });
+        if (frame.className === 'print-frame') frame.addEventListener('load', () => { frame.contentWindow.print = () => window.prints.push({ title: window.parent.document.title, images: [...frame.contentDocument.images].map((image) => image.naturalWidth), text: frame.contentDocument.body.innerText, html: frame.contentDocument.body.innerHTML.length }); }, { once: true });
       }
     }).observe(document.body, { childList: true });
   });
@@ -97,8 +104,11 @@ export const readSaved = async (page, name) => Buffer.from(await page.evaluate(a
   for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
   return btoa(text);
 }, name), 'base64');
-export const statusIs = (page, text, label = text) => until(() => page.evaluate((want) => document.getElementById('status').textContent === want, text), `상태 '${label}'`);
-export async function frameOf(page, part) { return until(() => page.frames().find((frame) => frame.url().includes(part)), part); }
+export const statusIs = (page, text, label = text) => until(async () => (await docOf(page)).evaluate((want) => document.getElementById('status').textContent === want, text), `상태 '${label}'`);
+export async function frameOf(page, part) { return until(async () => {
+  const inside = (frame) => frame.childFrames().flatMap((child) => [child, ...inside(child)]);
+  return inside(await docOf(page)).find((frame) => frame.url().includes(part));
+}, part); }
 export async function shot(page, name) { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }); }
 export async function press(page, code, ...modifiers) {
   for (const modifier of modifiers) await page.keyboard.down(modifier);
@@ -113,4 +123,4 @@ export async function clickText(frame, text) {
   }, `단추 '${text}'`, 8000);
   await handle.click();
 }
-export const printed = (page) => until(() => page.evaluate(() => window.prints[0]), '인쇄 창', 15_000);
+export const printed = (page) => until(async () => (await docOf(page)).evaluate(() => window.prints[0]), '인쇄 창', 15_000);

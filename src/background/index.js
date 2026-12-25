@@ -1,7 +1,7 @@
 import { clearDocs, dropDocsOfTab, putDoc } from '../page/store.js';
 import { EXTENSIONS, extensionOf, isSupported, matchesFormat, nameFromResponse, safeName } from '../page/formats.js';
 
-const DEFAULTS = { openDownloads: true, formats: EXTENSIONS };
+const DEFAULTS = { openDownloads: true, formats: EXTENSIONS, oneTab: true };
 const settings = () => chrome.storage.local.get(DEFAULTS);
 const viewUrl = (query) => chrome.runtime.getURL(`view.html?${new URLSearchParams(query)}`);
 
@@ -54,7 +54,19 @@ async function readDocument(url, suggestedName = '') {
 
 async function openDocument({ name, bytes }, origin) {
   const id = await putDoc({ name, bytes, origin });
+  if ((await settings()).oneTab && await addToOpenTab(id)) return;
   await chrome.tabs.create({ url: viewUrl({ doc: id }) });
+}
+/** 이미 열린 편집기가 있으면 가장 최근에 쓴 곳에 문서 탭을 더합니다. */
+async function addToOpenTab(id) {
+  const contexts = await chrome.runtime.getContexts({ contextTypes: ['TAB'] });
+  const ids = new Set(contexts.filter(({ documentUrl }) => documentUrl?.startsWith(viewUrl({}))).map(({ tabId }) => tabId));
+  const tabs = (await Promise.all([...ids].map((tabId) => chrome.tabs.get(tabId).catch(() => null)))).filter(Boolean);
+  const [tab] = tabs.sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0));
+  if (!tab || !await chrome.runtime.sendMessage({ type: 'add-doc', tabId: tab.id, id }).catch(() => false)) return false;
+  await chrome.tabs.update(tab.id, { active: true });
+  await chrome.windows.update(tab.windowId, { focused: true });
+  return true;
 }
 async function openUrl(url, name) {
   try { await openDocument(await readDocument(url, name), siteOf(url)); } catch (error) {

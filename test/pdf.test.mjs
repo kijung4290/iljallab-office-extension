@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { PDFDocument } from 'pdf-lib';
-import { clickText, fakePickers, frameOf, openAttachment, press, printed, readSaved, shot, startBrowser, startMail, statusIs, until } from './helpers/browser.mjs';
+import { docOf, clickText, fakePickers, frameOf, openAttachment, press, printed, readSaved, shot, startBrowser, startMail, statusIs, until } from './helpers/browser.mjs';
 
 let mail; let chrome;
 before(async () => { [mail, chrome] = await Promise.all([startMail(), startBrowser()]); });
@@ -30,7 +30,7 @@ test('PDF에 한글을 넣어 저장합니다', { timeout: 50_000 }, async () =>
   await until(() => again.evaluate(() => /확장 시험/.test(document.body.innerText)), '저장한 글자');
   await shot(page, 'pdf-reopened');
   await fakePickers(page);
-  await page.click('[data-command="print"]');
+  await (await docOf(page)).click('[data-command="print"]');
   await new Promise((resolve) => { setTimeout(resolve, 1500); });
   await shot(page, 'pdf-print');
   await again.evaluate(() => [...document.querySelectorAll('button')].filter((b) => b.textContent.trim() === '인쇄').at(-1).click());
@@ -44,6 +44,6 @@ test('PDF를 다른 이름으로 저장합니다', { timeout: 40_000 }, async ()
   await fakePickers(page);
   const editor = await frameOf(page, '/editors/pdf/');
   await until(() => editor.evaluate(() => /Sample page 1/.test(document.body.innerText)), 'PDF');
-  await page.click('[data-command="save-as"]');
+  await (await docOf(page)).click('[data-command="save-as"]');
   await until(async () => (await PDFDocument.load(await readSaved(page, '안내문.pdf'))).getPageCount() === 2, '사본');
 });
