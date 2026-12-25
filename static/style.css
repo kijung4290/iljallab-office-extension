@@ -1,0 +1,59 @@
+/* 일잘랩오피스와 같은 박주임디자인(Clay) 색입니다. */
+@font-face { font-family: 'Pretendard'; src: url('fonts/PretendardVariable.woff2') format('woff2-variations'); font-weight: 45 920; font-display: swap; }
+:root {
+  color-scheme: light dark;
+  --canvas: #eceef2; --paper: #f8f9fb; --sunken: #e5e8ee; --border: #dde1e8; --ink: #191f28; --muted: #4e5968;
+  --accent: #2568cf; --shadow: rgba(25, 35, 52, .13); --light: rgba(255, 255, 255, .82); --shade: rgba(140, 152, 172, .26);
+  --hwp: #2266cc; --sheets: #13865a; --pdf: #c63b47;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --canvas: #1b1f27; --paper: #262b36; --sunken: #1f242e; --border: #323846; --ink: #f2f4f8; --muted: #b4bdcb;
+    --accent: #2862ba; --shadow: rgba(5, 8, 14, .48); --light: rgba(255, 224, 185, .14); --shade: rgba(8, 10, 16, .52);
+    --hwp: #84b6ff; --sheets: #5fd7a0; --pdf: #f08a94;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--canvas); color: var(--ink); font: 14px/1.5 'Pretendard', 'Malgun Gothic', sans-serif; }
+.button {
+  min-height: 32px; padding: 5px 13px; border: 0; border-radius: 10px; background: var(--paper); color: inherit; font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap;
+  box-shadow: 0 2px 5px var(--shadow), inset 1px 1px 2px var(--light), inset -1px -2px 3px var(--shade);
+}
+.button:hover { filter: brightness(.97); }
+.button:active { box-shadow: inset 1px 2px 4px var(--shade); }
+.button.primary { background: var(--accent); color: #fff; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.view { height: 100vh; display: grid; grid-template-rows: auto 1fr; overflow: hidden; }
+.view:not([data-state='editor']) :is(.bar, #editor), .view:not([data-state='start']) .start { display: none; }
+.bar { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 12px; border-bottom: 1px solid var(--border); }
+.bar .kind { flex: none; width: 10px; height: 10px; border-radius: 4px; background: var(--kind); }
+[data-editor='hwp'] { --kind: var(--hwp); } [data-editor='sheets'] { --kind: var(--sheets); } [data-editor='pdf'] { --kind: var(--pdf); }
+#name { overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+#origin, #status { flex: none; color: var(--muted); font-size: 13px; }
+.bar nav { display: flex; gap: 8px; margin-left: auto; }
+#editor { width: 100%; height: 100%; border: 0; background: var(--paper); }
+@media (max-width: 760px) { #origin { display: none; } }
+.start { grid-row: 1 / -1; place-self: center; width: min(560px, calc(100vw - 32px)); text-align: center; }
+.start h1 { margin: 10px 0 18px; font-size: 24px; }
+#start-message { margin: 0 0 18px; color: var(--muted); }
+.drop { padding: 44px 24px; border-radius: 22px; background: var(--sunken); box-shadow: inset 2px 3px 7px var(--shade), inset -1px -1px 2px var(--light); }
+.drop p { margin: 0 0 16px; }
+.dragging .drop { outline: 2px solid var(--accent); }
+.print-frame { position: fixed; left: -10000px; width: 800px; height: 1000px; border: 0; }
+dialog { width: min(440px, calc(100vw - 32px)); padding: 22px; border: 0; border-radius: 18px; background: var(--paper); color: inherit; box-shadow: 0 12px 40px var(--shadow); }
+dialog::backdrop { background: rgba(15, 20, 30, .38); }
+dialog h2 { margin: 0; font-size: 16px; white-space: pre-line; }
+dialog p { margin: 8px 0 0; color: var(--muted); white-space: pre-line; }
+.ask-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+
+.popup { display: grid; gap: 10px; width: 280px; padding: 14px; }
+.popup header { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.popup .button { width: 100%; }
+.popup section { margin-top: 4px; padding: 12px; border-radius: 14px; background: var(--paper); }
+.popup label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.popup .switch { justify-content: space-between; font-weight: 600; }
+.popup input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.popup fieldset { display: flex; justify-content: space-between; margin: 10px 0 0; padding: 0; border: 0; }
+.popup legend { padding: 0 0 6px; color: var(--muted); font-size: 13px; }

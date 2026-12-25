@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "일잘랩오피스 바로 열기",
+  "version": "0.1.0",
+  "description": "메일과 웹페이지의 PDF·HWP·HWPX·XLSX를 크롬 탭에서 바로 열고 고칩니다. 문서는 내 컴퓨터 안에서만 처리합니다.",
+  "minimum_chrome_version": "122",
+  "permissions": ["downloads", "storage", "contextMenus", "scripting"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_popup": "popup.html", "default_icon": { "16": "icons/16.png", "48": "icons/48.png" } },
+  "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; connect-src 'self' https: http: data: blob:; frame-src 'self' blob:"
+  }
+}

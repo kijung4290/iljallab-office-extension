@@ -1,0 +1,7 @@
+/* 확장프로그램에서 쓸 수 없는 단추를 숨깁니다. AI는 컴퓨터에 설치된 프로그램과 연결해야 합니다. */
+.ai-entry, .ai-dock, .ai-rail, .copilot,
+.ribbon-group:has(.ai-entry) { display: none !important; }
+/* 숨긴 AI 창이 차지하던 자리를 문서에 돌려줍니다. */
+.app-shell .sheet-body { grid-template-columns: minmax(0, 1fr) !important; }
+/* 매수, 양면, 모아찍기, 용지는 크롬 인쇄 창에서 고릅니다. 한글 인쇄 미리보기에는 인쇄 범위만 남깁니다. */
+.hwp-preview-layout > :not(:has([data-hwp-range])) { display: none !important; }

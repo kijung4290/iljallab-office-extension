@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8"><title>일잘랩오피스</title><link rel="stylesheet" href="style.css"><script type="module" src="popup.js"></script></head>
+<body class="popup">
+  <header><img src="icons/48.png" alt="" width="28" height="28"><strong>일잘랩오피스</strong></header>
+  <button id="open-here" class="button primary" type="button" hidden>지금 보는 문서 고치기</button>
+  <button id="open-file" class="button" type="button">내 컴퓨터의 파일 열기</button>
+  <section>
+    <label class="switch"><span>첨부를 받을 때 바로 열기</span><input id="open-downloads" type="checkbox" role="switch"></label>
+    <fieldset>
+      <legend>바로 열 형식</legend>
+      <label><input type="checkbox" name="format" value="pdf">PDF</label>
+      <label><input type="checkbox" name="format" value="hwp">HWP</label>
+      <label><input type="checkbox" name="format" value="hwpx">HWPX</label>
+      <label><input type="checkbox" name="format" value="xlsx">XLSX</label>
+    </fieldset>
+  </section>
+</body>
+</html>
