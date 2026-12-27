@@ -1,6 +1,6 @@
 {
   "name": "iljallab-office-extension",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "메일과 웹페이지의 PDF·HWP·HWPX·XLSX를 크롬 탭에서 바로 열고 고치는 확장프로그램",

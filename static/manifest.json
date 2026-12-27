@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "일잘랩오피스 바로 열기",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "메일과 웹페이지의 PDF·HWP·HWPX·XLSX를 크롬 탭에서 바로 열고 고칩니다. 문서는 내 컴퓨터 안에서만 처리합니다.",
   "minimum_chrome_version": "122",
   "permissions": ["downloads", "storage", "contextMenus", "scripting"],

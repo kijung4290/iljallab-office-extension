@@ -163,6 +163,10 @@ const [lists] = await Promise.all([
     ...common, format: 'esm', outdir: dist,
     entryPoints: { background: join(project, 'src/background/index.js'), popup: join(project, 'src/popup/popup.js'), view: join(project, 'src/page/view.js'), doc: join(project, 'src/page/doc.js') },
   }),
+  build({
+    ...common, format: 'iife', outfile: join(dist, 'attach.js'),
+    entryPoints: [join(project, 'src/content/attach.js')],
+  }),
   cp(join(project, 'engine', 'xlsx-engine.wasm'), join(dist, 'xlsx-engine.wasm')),
   cp(join(resources, 'ui-fonts', 'PretendardVariable.woff2'), join(dist, 'fonts', 'PretendardVariable.woff2')),
   ...['LICENSE.txt', 'NOTICE.txt', 'LICENSE-UNICODE.txt', 'THIRD-PARTY-NOTICES.txt'].map((name) => cp(join(resources, name), join(dist, 'licenses', name))),

@@ -1,5 +1,6 @@
 /** 여러 문서를 탭으로 묶고 둘을 한 화면에 보여 줍니다. 문서는 저마다 doc.html iframe에서 따로 돕니다. */
 import { ask } from './ask.js';
+import { openAttachDialog } from './attach-dialog.js';
 import { EDITOR_OF, EXTENSIONS, extensionOf, isSupported, safeName } from './formats.js';
 import { dropDoc, getDoc, putDoc } from './store.js';
 
@@ -124,7 +125,17 @@ async function addDoc(id, show = true) {
   };
   tab.ondragend = () => { dragged = null; zones.hidden = true; };
   strip.append(tab);
-  docs.set(id, { id, name: stored.name, editor: EDITOR_OF[extensionOf(stored.name)] ?? '', dirty: false, tab, frame: null });
+  docs.set(id, {
+    id,
+    name: stored.name,
+    editor: EDITOR_OF[extensionOf(stored.name)] ?? '',
+    dirty: false,
+    modified: false,
+    origin: stored.origin ?? '',
+    sourceTabId: stored.sourceTabId ?? null,
+    tab,
+    frame: null,
+  });
   if (show) activate(id);
   return true;
 }
@@ -212,6 +223,7 @@ function openMenu(id, x, y) {
     item(pair.direction === 'side' ? '위아래로 보기' : '좌우로 보기', () => { pair.direction = pair.direction === 'side' ? 'stack' : 'side'; pair.ratio = .5; activate(id); });
     item('나누기 풀기', () => { pair = null; render(); });
   }
+  item('메일에 첨부…', () => openAttachDialog({ docs, active, preselectIds: [id] }));
   item('탭 닫기', () => closeDoc(id));
   document.body.append(menu);
   menu.style.left = `${Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8))}px`;
@@ -222,6 +234,7 @@ addEventListener('pointerdown', (event) => { if (menu && !menu.contains(event.ta
 addEventListener('keydown', (event) => { if (event.key === 'Escape') closeMenu(); });
 
 $('#add').onclick = async () => openFiles(await pickFiles());
+$('#attach-mail').onclick = () => void openAttachDialog({ docs, active });
 $('#split').onclick = () => {
   if (paired(active)) { pair = null; render(); return; }
   const box = $('#split').getBoundingClientRect();

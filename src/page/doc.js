@@ -11,9 +11,17 @@ const DIRTY = { 'hwp:dirty-changed': Boolean, 'pdf:dirty-changed': Boolean, 'wor
 let doc = null;
 let editor = '';
 let worker = null;
-let dirty = false;
+/** 편집기가 알려 준 상태입니다. */
+let editorDirty = false;
+/** 메일에 첨부하려고 꺼냈지만 PC에는 저장하지 않은 내용의 가상 경로입니다. 편집기는 이미 저장한 줄 압니다. */
+let unsavedPath = null;
+/** 첨부용으로 꺼낼 때 편집기가 남기려던 원본입니다. 편집기는 다시 남기지 않으므로 진짜 저장 직전에 대신 남깁니다. */
+let heldOriginal = null;
+const isDirty = () => editorDirty || unsavedPath !== null;
+let modified = false;
 let initialName = '';
 let toEditor = false;
+let pendingCapture = null;
 
 // ── 편집기와 Worker 사이의 다리 ─────────────────────────────
 let nextCall = 1;
@@ -108,26 +116,49 @@ async function writeTo(handle, bytes) {
   return true;
 }
 
+async function keepOriginal(path, bytes) {
+  // 형식을 적지 않으면 크롬이 내용을 보고 확장자를 바꿉니다.
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  const kept = await chrome.runtime.sendMessage({ type: 'keep-original', url, name: safeName(path) });
+  if (!kept?.ok) throw new Error(`원본을 따로 남기지 못해 저장하지 않았습니다. ${kept?.error ?? ''}`);
+}
+
 const asks = {
   async write({ path, bytes }) {
-    if (path === `/docs/${withOriginal(initialName)}`) {
-      // 형식을 적지 않으면 크롬이 내용을 보고 확장자를 바꿉니다.
-      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      const kept = await chrome.runtime.sendMessage({ type: 'keep-original', url, name: safeName(path) });
-      if (!kept?.ok) throw new Error(`원본을 따로 남기지 못해 저장하지 않았습니다. ${kept?.error ?? ''}`);
+    if (pendingCapture) {
+      if (path === `/docs/${withOriginal(initialName)}`) { heldOriginal = { path, bytes }; return true; }
+      const captured = new Uint8Array(bytes);
+      const capture = pendingCapture;
+      pendingCapture = null;
+      clearTimeout(capture.timer);
+      // 보관소(putDoc)에는 넣지 않습니다. 새로고침하면 PC에 있는 내용부터 다시 시작해야 원본 보관이 맞습니다.
+      doc = { ...doc, bytes: captured };
+      unsavedPath = path;
+      modified = true;
+      showName();
+      setStatus('첨부 준비됨');
+      capture.resolve(captured);
       return true;
     }
+    if (path === `/docs/${withOriginal(initialName)}`) { await keepOriginal(path, bytes); return true; }
     const handle = targets.get(path) ?? await pickSaveFile(safeName(path));
     if (!handle) return false;
+    if (heldOriginal && path === `/docs/${initialName}`) {
+      await keepOriginal(heldOriginal.path, heldOriginal.bytes);
+      heldOriginal = null;
+    }
     setStatus('저장하는 중');
     let saved = false;
-    try { saved = await writeTo(handle, bytes); } finally { if (!saved) setStatus(dirty ? '저장 안 됨' : ''); }
+    try { saved = await writeTo(handle, bytes); } finally { if (!saved) setStatus(isDirty() ? '저장 안 됨' : ''); }
     if (!saved) return false;
     targets.set(path, handle);
     // 새로고침해도 저장한 내용이 열리게 합니다. 다른 형식으로 내보낸 파일은 지금 문서가 아닙니다.
     if (EDITOR_OF[extensionOf(handle.name)] === editor && !(editor === 'pdf' && path !== `/docs/${initialName}`)) {
       doc = { ...doc, name: handle.name, bytes, handle };
+      editorDirty = false;
+      unsavedPath = null;
+      modified = true;
       await putDoc(doc);
       showName();
     }
@@ -181,16 +212,46 @@ async function print({ html, files }) {
 // ── 화면 ────────────────────────────────────────────────
 const setStatus = (text) => { $('status').textContent = text; };
 function setDirty(value) {
-  if (dirty === value) return;
-  dirty = value;
-  if (dirty) setStatus('저장 안 됨'); else if ($('status').textContent === '저장 안 됨') setStatus('');
+  if (value) modified = true;
+  if (editorDirty === value) return;
+  editorDirty = value;
+  if (isDirty()) { if (value) setStatus('저장 안 됨'); } else if ($('status').textContent === '저장 안 됨') setStatus('');
   showName();
 }
 function showName() {
   $('name').textContent = doc.name;
   document.title = doc.name;
-  workspace.update(doc.id, { name: doc.name, editor, dirty });
+  workspace.update(doc.id, { name: doc.name, editor, dirty: isDirty(), modified });
 }
+
+/** 수정 중인 내용을 디스크 저장 없이 최신 바이트로 꺼냅니다. */
+async function exportBytes() {
+  if (!doc) throw new Error('열린 문서가 없습니다.');
+  if (!editorDirty) return new Uint8Array(doc.bytes);
+  if (pendingCapture) throw new Error(`'${doc.name}'을(를) 이미 준비하고 있습니다.`);
+  setStatus('첨부 준비 중');
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pendingCapture = null;
+      setStatus(isDirty() ? '저장 안 됨' : '');
+      reject(new Error(`'${doc.name}'의 수정 내용을 가져오는 데 시간이 초과되었습니다.`));
+    }, 15_000);
+    pendingCapture = { resolve, reject, timer };
+    try {
+      command('save');
+    } catch (error) {
+      clearTimeout(timer);
+      pendingCapture = null;
+      setStatus(isDirty() ? '저장 안 됨' : '');
+      reject(error);
+    }
+  });
+}
+
+window.docApi = {
+  exportBytes,
+  markAttached(status = '메일에 첨부됨') { setStatus(isDirty() ? `${status} · PC에는 저장 안 됨` : status); },
+};
 function showStart(message = '') {
   document.body.dataset.state = 'start';
   $('start-message').textContent = message;
@@ -199,6 +260,8 @@ function showStart(message = '') {
 
 function command(action) {
   if (action === 'open') void pickAndOpen();
+  // 첨부용으로 꺼낸 뒤 더 고치지 않았으면 편집기는 저장할 것이 없다고 봅니다. 꺼내 둔 내용을 직접 씁니다.
+  else if (action === 'save' && unsavedPath && !editorDirty) void saveCaptured();
   else if (editor === 'hwp') window.officeBridge.send('hwp:file-command', [{ save: 'save', 'save-as': 'saveAs', print: 'print' }[action]]);
   else if (editor === 'pdf' && action !== 'save-as') {
     // PDF 편집기는 저장과 인쇄 단축키를 스스로 처리합니다. 다시 이쪽으로 넘어오지 않게 하고 눌러 줍니다.
@@ -207,6 +270,13 @@ function command(action) {
     const view = $('editor').contentWindow;
     try { view.dispatchEvent(new view.KeyboardEvent('keydown', { key: code.at(-1).toLowerCase(), code, ctrlKey: true, bubbles: true, cancelable: true })); } finally { toEditor = false; }
   } else if (editor) worker.postMessage({ type: 'menu', action });
+}
+
+async function saveCaptured() {
+  try { if (!await asks.write({ path: unsavedPath, bytes: doc.bytes })) setStatus('저장 안 됨'); } catch (error) {
+    setStatus('저장 안 됨');
+    await ask({ message: `저장하지 못했습니다. ${error.message}`, buttons: ['확인'] });
+  }
 }
 
 async function pickAndOpen() {

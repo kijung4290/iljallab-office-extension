@@ -55,8 +55,11 @@ body { margin: 0; background: var(--canvas); color: var(--ink); font: 14px/1.5 '
 .icon-button { flex: none; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 16px; line-height: 1; cursor: pointer; }
 .icon-button:hover { background: var(--border); }
 .strip > .icon-button { margin-bottom: 3px; font-size: 20px; }
-.strip > .text-button { flex: none; height: 28px; margin: 0 0 4px auto; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
-.strip > .text-button:hover { background: var(--border); }
+.strip-actions { display: flex; flex: none; align-items: center; gap: 4px; margin: 0 0 4px auto; }
+.strip .text-button { flex: none; height: 28px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.strip .text-button:hover { background: var(--border); }
+.strip .text-button.accent { background: var(--accent); color: #fff; box-shadow: 0 1px 4px var(--shadow), inset 1px 1px 1px rgba(255, 255, 255, .24); }
+.strip .text-button.accent:hover { filter: brightness(.95); }
 .panes { position: relative; overflow: hidden; }
 .panes iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; visibility: hidden; }
 .panes iframe.shown { visibility: visible; }
@@ -83,6 +86,32 @@ dialog::backdrop { background: rgba(15, 20, 30, .38); }
 dialog h2 { margin: 0; font-size: 16px; white-space: pre-line; }
 dialog p { margin: 8px 0 0; color: var(--muted); white-space: pre-line; }
 .ask-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.button:disabled { opacity: .48; cursor: not-allowed; filter: none; }
+
+.attach-dialog { width: min(520px, calc(100vw - 32px)); }
+.attach-lead { margin: 6px 0 14px; font-size: 13px; }
+.attach-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 12px 0 6px; }
+.attach-label { font-size: 13px; font-weight: 700; color: var(--ink); }
+.attach-quick { display: flex; gap: 10px; }
+.link-button { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.link-button:hover { text-decoration: underline; }
+.attach-files { display: grid; gap: 6px; max-height: 220px; padding: 8px; overflow: auto; border-radius: 14px; background: var(--sunken); box-shadow: inset 1px 2px 5px var(--shade); }
+.attach-file-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 10px; background: var(--paper); cursor: pointer; box-shadow: 0 1px 3px var(--shadow); }
+.attach-file-row input[type='checkbox'] { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.attach-file-row .kind { flex: none; width: 9px; height: 9px; border-radius: 3px; background: var(--kind, var(--muted)); }
+.attach-name { flex: 1 1 auto; min-width: 0; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--canvas); color: inherit; font: inherit; font-size: 13px; }
+.attach-name:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+.attach-badge { flex: none; padding: 2px 7px; border-radius: 999px; background: var(--sunken); color: var(--muted); font-size: 11px; font-weight: 700; }
+.attach-badge[data-state='dirty'] { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.attach-badge[data-state='modified'] { background: color-mix(in srgb, var(--sheets) 16%, transparent); color: var(--sheets); }
+.attach-option { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--muted); font-size: 13px; cursor: pointer; }
+.attach-option input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+.attach-select { width: 100%; height: 38px; padding: 0 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--canvas); color: inherit; font: inherit; font-size: 13px; }
+.attach-empty { padding: 12px; border-radius: 12px; background: var(--sunken); }
+.attach-empty p { margin: 0 0 10px; font-size: 13px; }
+.attach-quick-mails { display: flex; flex-wrap: wrap; gap: 6px; }
+.attach-notice { margin: 12px 0 0; padding: 9px 11px; border-radius: 10px; background: var(--sunken); font-size: 12.5px; line-height: 1.45; }
+.attach-notice[data-error='true'] { background: color-mix(in srgb, var(--pdf) 14%, transparent); color: var(--pdf); font-weight: 600; }
 
 .popup { display: grid; gap: 10px; width: 280px; padding: 14px; }
 .popup header { display: flex; align-items: center; gap: 8px; font-size: 15px; }

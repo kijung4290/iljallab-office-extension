@@ -20,5 +20,5 @@ const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 const here = document.getElementById('open-here');
 if (/^https?:/.test(tab?.url ?? '') && isSupported(new URL(tab.url).pathname)) {
   here.hidden = false;
-  here.onclick = async () => { await chrome.runtime.sendMessage({ type: 'open-url', url: tab.url }).catch(() => {}); window.close(); };
+  here.onclick = async () => { await chrome.runtime.sendMessage({ type: 'open-url', url: tab.url, tabId: tab.id, tabTitle: tab.title ?? '', tabUrl: tab.url }).catch(() => {}); window.close(); };
 }
