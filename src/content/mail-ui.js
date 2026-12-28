@@ -75,7 +75,8 @@ export function drawMail(info,options,state,actions) {
     if (state.kinds.length) box.append(part('small',state.kinds.join(' · ')));
     if (box.childElementCount) {
       const target = heading || root.querySelector('td:last-of-type') || root;
-      target.append(host);
+      if (target !== root && target.matches('a,button,[role="button"]')) target.after(host);
+      else target.append(host);
       nodes.push(host);
     }
     return nodes;

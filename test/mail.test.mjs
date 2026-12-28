@@ -242,3 +242,56 @@ test('직접 완료 기록만 공유하고 계정·메일이 다르면 분리합
   await until(async()=>!/답변 완료/.test(await bar(mailB)),'계정 분리');
   await Promise.all([mailA,mailB,teamA,teamB].map(p=>p.close()));
 });
+
+test('다음 메일의 /top/INBOX 경로와 ico_reply·screen_out 구조를 정확히 인식합니다', async () => {
+  const daumListHtml = `<!doctype html><html lang="ko"><meta charset="utf-8">
+  <style>.screen_out{position:absolute;width:0;height:0;overflow:hidden}.ico_reply{display:inline-block;width:14px;height:14px}</style>
+  <header><div class="util_mail"><span title="office@example.org">내 계정</span></div></header>
+  <div id="kakaoContent">
+    <h2 class="screen_out">받은메일함</h2>
+    <div id="mailList" class="view_area">
+      <ul class="list_mail">
+        <li class="mail_item"><span class="img_mail_v1 ico_reply"></span><a class="tit_subject" href="/top/INBOX/000000000000aaa">답장한 공문</a></li>
+        <li class="mail_item new_mail"><a class="tit_subject" href="/top/INBOX/000000000000bbb">새 공문</a><button class="btn_reply"><span class="img_mail_v1 ico_reply"></span>답장</button></li>
+      </ul>
+    </div>
+  </div></html>`;
+  const daumReadHtml = `<!doctype html><html lang="ko"><meta charset="utf-8">
+  <style>.screen_out{position:absolute;width:0;height:0;overflow:hidden}.ico_reply{display:inline-block;width:14px;height:14px}</style>
+  <header><div class="util_mail"><span title="office@example.org">내 계정</span></div></header>
+  <main id="kakaoContent">
+    <h2 class="screen_out">메일 본문</h2>
+    <div class="info_subject">공문 회신 요청</div>
+    <button><span class="ico_reply"></span>답장</button>
+    <ul class="list_attach"><li><a href="/download/daum-1" download="요청서.pdf">요청서.pdf</a></li></ul>
+  </main></html>`;
+
+  const page = await a.browser.newPage();
+  await page.setRequestInterception(true);
+  page.on('request', (req) => {
+    if (req.resourceType() !== 'document') return req.abort();
+    const isRead = req.url().includes('/top/INBOX/000000000000');
+    return req.respond({ body: isRead ? daumReadHtml : daumListHtml, contentType: 'text/html; charset=utf-8' });
+  });
+
+  await page.goto('https://mail.daum.net/top/INBOX');
+  await until(() => page.evaluate(() => document.querySelectorAll('[data-office="list"]').length === 1), '다음 목록 답장 아이콘');
+  const listCheck = await page.evaluate(() => ({
+    barCount: document.querySelectorAll('[data-office="bar"]').length,
+    listCount: document.querySelectorAll('[data-office="list"]').length,
+    firstDone: !!document.querySelectorAll('.mail_item')[0].querySelector('[data-office="list"]')?.shadowRoot?.querySelector('.done'),
+    secondDone: !!document.querySelectorAll('.mail_item')[1].querySelector('[data-office="list"]'),
+  }));
+  assert.deepEqual(listCheck, { barCount: 0, listCount: 1, firstDone: true, secondDone: false });
+
+  await page.goto('https://mail.daum.net/top/INBOX/000000000000bbb');
+  await until(() => bar(page), '다음 /top/INBOX/<id> 읽기 바');
+  const readCheck = await page.evaluate(() => ({
+    hasSelect: !!document.querySelector('[data-office="bar"]')?.shadowRoot?.querySelector('select'),
+    barAfterSubject: document.querySelector('.info_subject')?.nextElementSibling?.dataset?.office === 'bar',
+    doneFromButton: !!document.querySelector('[data-office="bar"]')?.shadowRoot?.querySelector('.done'),
+    fileButtons: document.querySelectorAll('[data-office="file"]').length,
+  }));
+  assert.deepEqual(readCheck, { hasSelect: true, barAfterSubject: true, doneFromButton: false, fileButtons: 1 });
+  await page.close();
+});
