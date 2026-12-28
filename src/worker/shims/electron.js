@@ -131,6 +131,11 @@ module.exports = {
   desktopCapturer: { getSources: async () => [] },
   systemPreferences: { getMediaAccessStatus: () => 'denied' },
   safeStorage: { isEncryptionAvailable: () => false },
-  session: stub, utilityProcess: stub,
+  session: new Proxy(stub, {
+    get: (target, key) => key === 'defaultSession'
+      ? new Proxy(target.defaultSession, { get: (t, k) => k === 'resolveProxy' ? (async () => 'DIRECT') : t[k] })
+      : target[key],
+  }),
+  utilityProcess: stub,
   __link: link, __handlers: handlers,
 };

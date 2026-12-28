@@ -2,7 +2,7 @@ import { extensionOf, safeName, isSupported } from '../page/formats.js';
 import { digest } from '../page/mail-settings.js';
 
 // 본문, 인용문, 작성창 안의 요소는 메일 서비스가 제공하는 도구로 취급하지 않습니다.
-const BODY = '.mail_body, .mailBody, .mail_view_body, .mail_view_contents, .mail_cont, .contents_mail, .content_mail, .read_body, .message-body, .a3s, .gmail_quote, [id^="mailContent"], [data-message-body], [data-testid="message-body"], [aria-label="Message body"], [role="document"], blockquote, [contenteditable="true"]';
+const BODY = '.mail_body, .mailBody, .mail_view_body, .mail_view_contents, .read_body, .message-body, .tx-content-container, .a3s, .gmail_quote, [data-message-body], [data-testid="message-body"], [aria-label="Message body"], blockquote, [contenteditable="true"]';
 const COMPOSE = '[data-compose], .M9, .compose, .mail_write, .write_mail, .write_area, [role="dialog"]';
 const HIDDEN_TEXT = '.screen_out, .blind, .sr-only, .a11y, .ir_pm';
 export const visible = el => {
@@ -16,9 +16,9 @@ export const visible = el => {
 export const trustedUI = el => el && !el.closest(BODY);
 export const all = (root, selector) => Array.from(root.querySelectorAll(selector)).filter(trustedUI);
 const first = (root, selector) => all(root, selector).find(visible);
-const READ = '[data-mail-read], .mail_view_wrap, .mail_view, .mail_read, .read_mail, .wrap_read, .view_mail, .mail_viewer, .area_read, .read_area, .mailView, .mail-read, .message-view, #readArea, #mailRead, .wrap_view, .mail_viewer_wrap, #mailView, .box_mail_view, .wrap_mail_view, .mail_read_wrap, .view_content, .read_content, [data-app-section="ReadingPane"], [data-testid="reading-pane"], .adn[data-message-id], .adn:has([data-legacy-message-id])';
+const READ = '[data-mail-read], .mail_view_wrap, .mail_view, .mail_read, .read_mail, .wrap_read, .view_mail, .mail_viewer, .area_read, .read_area, .mailView, .mail-read, .message-view, #readArea, #mailRead, .wrap_view, .mail_viewer_wrap, #mailView, #mailContent, .mail_cont, .content_mail, .contents_mail, .box_mail_view, .wrap_mail_view, .mail_read_wrap, .view_content, .read_content, [data-app-section="ReadingPane"], [data-testid="reading-pane"], .adn[data-message-id], .adn:has([data-legacy-message-id])';
 const LIST = '[data-mail-row], .list_mail > li, .mail_list > li, .mail_list_item, .mail_item, .mailList > li, tr.zA, [role="option"][data-convid], [role="row"][data-message-id]';
-const HEAD = '[data-mail-subject], .mail_view_header, .mail_header, .read_header, .head_read, .head_mail, .info_subject, .tit_subject, .tit_mail, .mail_title, .view_subject, .subject, .hP, [data-testid="message-subject"], h2:not(.screen_out):not(.blind), h3:not(.screen_out):not(.blind), h4.tit_subject';
+const HEAD = '[data-mail-subject], .mail_view_header, .mail_header, .read_header, .head_read, .head_mail, .info_subject, .tit_subject, .tit_mail, .mail_title, .view_subject, .subject, .hP, [data-testid="message-subject"], h2:not(.screen_out):not(.blind), h3:not(.screen_out):not(.blind), h4:not(.screen_out):not(.blind)';
 const FILES = '[data-attachment], [data-attachment-id], [download_url], .aQH, .aQy, .file_attachments, .list_attach, .list_file, .attach_file, .attach_list, .file_list, .area_attach, .mail_attach, .attachment, .attachments, [class*="attach" i], [data-testid*="attachment" i], [aria-label*="첨부파일"], [aria-label*="Attachment" i]';
 const ROW = '[data-attachment], [data-attachment-id], [download_url], .aQy, li, tr, .file_item, .item_file, .item_attach, .attachment, [role="listitem"], [data-testid="attachment"]';
 const NAME = '[download], [data-filename], [data-file-name], [download_url], .aV3, .file_name, .filename, .name_file, .txt_name, .tit_file, .link_file, [title], [aria-label], a, button, [role="button"], span, strong';
@@ -37,13 +37,16 @@ export function clearAddress() { confirmed = ''; }
 export function accountEmail() {
   const hints = all(document, '[data-account-email], [data-user-email], #kakaoAccount, #kakaoHead .txt_email, .gnb_my_mail, .gnb_mail_address, .my_account .email, .account_email, [aria-label*="Google 계정"], [aria-label*="Google Account"], #O365_MeFlexPane_ButtonID, header [aria-label*="계정"], #kakaoGnb [title*="@"], .util_mail [title*="@"], .profile_mail, .info_profile .txt_mail, .info_user .txt_email, .gnb_login_info .mail_address, .user_info .email, .profile_info .email, .account_info .email, .my_info .txt_email');
   const addresses = new Set();
-  const profiles = all(document,'header, #kakaoHead, #daumHead, #kakaoGnb, #gnb, .gnb_area, .account_area, .profile_area, .util_mail, .profile_mail, #gb, .info_my, .my_info, .user_profile, .profile_menu, .info_account, .gnb_my, [role="banner"]');
+  const profiles = all(document,'header, aside, nav, #kakaoHead, #daumHead, #kakaoGnb, #gnb, .gnb_area, .account_area, .profile_area, .util_mail, .profile_mail, [class*="profile" i], #gb, .info_my, .my_info, .user_profile, .profile_menu, .info_account, .gnb_my, [role="banner"]');
   for (const section of profiles) {
-    if (section.closest(READ + ',' + LIST)) continue;
-    hints.push(...all(section,'[title*="@"],[aria-label*="@"],[data-email],[class*="email" i], [class*="account" i] [class*="addr" i]'));
+    if (section.closest(READ + ',' + LIST) || section.querySelector(READ + ',' + LIST)) continue;
+    hints.push(...all(section,'[title*="@"],[aria-label*="@"],[data-email],[class*="email" i],[class*="mail" i],[class*="addr" i]'));
+    for (const leaf of all(section,'span,p,div,a,strong')) {
+      if (!leaf.children.length && leaf.textContent.length < 80 && leaf.textContent.includes('@')) hints.push(leaf);
+    }
   }
   for (const el of hints) {
-    if (el.closest(READ + ',' + LIST)) continue;
+    if (el.closest(READ + ',' + LIST) || el.querySelector(READ + ',' + LIST)) continue;
     const raw = el.dataset.accountEmail || el.dataset.userEmail || el.dataset.email || [el.ariaLabel,el.title,el.textContent].join(' ');
     const email = raw.match(/[\w.+%-]+@[\w.-]+\.[a-z]{2,}/i)?.[0]?.toLowerCase();
     if (email) addresses.add(email);
@@ -83,7 +86,7 @@ export async function identify(root, provider, account, list = false) {
 }
 export function mailRoots() {
   const rows = all(document, LIST).filter(el => visible(el) && !el.parentElement.closest(LIST));
-  let reads = all(document, READ).filter(el => visible(el) && !el.closest(LIST + ',' + COMPOSE));
+  let reads = all(document, READ).filter(el => visible(el) && !el.closest(LIST + ',' + COMPOSE) && !el.querySelector(LIST));
   reads = reads.filter(el => !reads.some(other => other !== el && el.contains(other)));
   if (!reads.length) {
     const main = first(document,'main,[role="main"], #kakaoContent, #content, #contents') || document.body;
@@ -95,8 +98,8 @@ export function mailRoots() {
 
 function readName(raw) {
   const value = String(raw || '').replace(/[\u200b\u200e\u200f]/g, '').trim()
-    .replace(/^(첨부파일|첨부|attachment|다운로드|download)\s*[:：]?\s+/i, '')
-    .match(/^(.{1,220}?\.(?:pdf|hwpx?|xlsx))(?=$|[\s(,·])/i)?.[1];
+    .replace(/^(?:(?:첨부파일명|첨부파일|첨부|attachment|내려받기|다운로드|download|PC에\s*저장)\s*[:：]?\s*)+/i, '')
+    .match(/^(.{1,220}?\.(?:pdf|hwpx?|xlsx))(?=$|[\s(,·]|\d+(?:\.\d+)?\s*[KMG]?B)/i)?.[1];
   return value ? safeName(value) : '';
 }
 function downloadInfo(el) {

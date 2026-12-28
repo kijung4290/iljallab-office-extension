@@ -258,12 +258,14 @@ test('다음 메일의 /top/INBOX 경로와 ico_reply·screen_out 구조를 정�
   </div></html>`;
   const daumReadHtml = `<!doctype html><html lang="ko"><meta charset="utf-8">
   <style>.screen_out{position:absolute;width:0;height:0;overflow:hidden}.ico_reply{display:inline-block;width:14px;height:14px}</style>
-  <header><div class="util_mail"><span title="office@example.org">내 계정</span></div></header>
-  <main id="kakaoContent">
+  <aside><div class="profile_mail"><div>복지관</div><span>office@example.org</span></div></aside>
+  <main id="mailContent">
     <h2 class="screen_out">메일 본문</h2>
     <div class="info_subject">공문 회신 요청</div>
     <button><span class="ico_reply"></span>답장</button>
-    <ul class="list_attach"><li><a href="/download/daum-1" download="요청서.pdf">요청서.pdf</a></li></ul>
+    <ul class="list_attach">
+      <li><button>내려받기 (서식 1)현황보고서.hwpx</button><span>241.8KB</span><a href="#">미리보기</a></li>
+    </ul>
   </main></html>`;
 
   const page = await a.browser.newPage();
@@ -291,7 +293,8 @@ test('다음 메일의 /top/INBOX 경로와 ico_reply·screen_out 구조를 정�
     barAfterSubject: document.querySelector('.info_subject')?.nextElementSibling?.dataset?.office === 'bar',
     doneFromButton: !!document.querySelector('[data-office="bar"]')?.shadowRoot?.querySelector('.done'),
     fileButtons: document.querySelectorAll('[data-office="file"]').length,
+    fileLabel: document.querySelector('[data-office="file"]')?.shadowRoot?.querySelector('button')?.ariaLabel || '',
   }));
-  assert.deepEqual(readCheck, { hasSelect: true, barAfterSubject: true, doneFromButton: false, fileButtons: 1 });
+  assert.deepEqual(readCheck, { hasSelect: true, barAfterSubject: true, doneFromButton: false, fileButtons: 1, fileLabel: '(서식 1)현황보고서.hwpx 일잘랩 열기' });
   await page.close();
 });

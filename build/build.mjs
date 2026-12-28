@@ -130,7 +130,10 @@ async function buildEditor(name, { patch, files, fonts = [] }) {
       if (!/\.(js|css)$/.test(entry)) continue;
       const path = join(target, folder, entry);
       const text = await readFile(path, 'utf8');
-      if (text.includes('genoffice-app:')) await writeFile(path, text.replaceAll('genoffice-app://ui-fonts/', '/fonts/').replaceAll('genoffice-app:', 'chrome-extension:'));
+      let next = text;
+      if (next.includes('genoffice-app:')) next = next.replaceAll('genoffice-app://ui-fonts/', '/fonts/').replaceAll('genoffice-app:', 'chrome-extension:');
+      if (entry.endsWith('.css') && next.includes('anchors-visible')) next = next.replace(/position-visibility\s*:\s*anchors-visible/g, 'position-visibility:anchor-visible');
+      if (next !== text) await writeFile(path, next);
     }
   }
   const page = join(target, 'index.html');
