@@ -70,6 +70,7 @@ async function openFiles(info,files,mode) {
   try {
     const reply = await send({type:'mail-files',files:data,mode});
     if (!reply?.ok) throw new Error(reply?.error || '문서를 열지 못했습니다.');
+    if (reply.message) return reply.message;
     return reply.failed?.length ? reply.failed.join(', ')+' 열기 실패 · 원래 내려받기를 이용하세요.' : '';
   } finally {
     for (const file of files) triggers.delete(file.fileId);

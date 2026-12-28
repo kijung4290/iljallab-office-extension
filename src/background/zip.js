@@ -17,6 +17,15 @@ const settled = new Map();
 const memZips = new Map();
 
 let openDocsCallback = null;
+let registerNameCallback = null;
+
+function bytesToBase64(bytes) {
+  const parts = [];
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    parts.push(String.fromCharCode(...bytes.subarray(i, i + 0x8000)));
+  }
+  return btoa(parts.join(''));
+}
 
 function base64ToBytes(base64) {
   const binary = atob(base64);
@@ -50,23 +59,32 @@ const acceptable = (part) => part.replace(/[~\p{Cc}\p{Cf}]/gu, '_').replace(/^[.
 
 async function save(url, filename) {
   let id;
+  let actualTarget = filename;
+  let clearName = registerNameCallback?.(url, actualTarget);
   try {
-    id = await chrome.downloads.download({ url, filename, conflictAction: 'uniquify', saveAs: false });
-  } catch (error) {
-    if (!/filename/i.test(error.message)) throw error;
-    id = await chrome.downloads.download({ url, filename: filename.split('/').map(acceptable).join('/'), conflictAction: 'uniquify', saveAs: false });
-  }
-  const state = await new Promise((resolve) => {
-    settled.set(id, resolve);
-    chrome.downloads.search({ id }).then(([item]) => {
-      if (!item || item.state !== 'in_progress') resolve(item?.state || 'interrupted');
-      else if (isStuck(item.danger)) resolve('danger');
+    try {
+      id = await chrome.downloads.download({ url, filename: actualTarget, conflictAction: 'uniquify', saveAs: false });
+    } catch (error) {
+      if (!/filename/i.test(error.message)) throw error;
+      clearName?.();
+      actualTarget = filename.split('/').map(acceptable).join('/');
+      clearName = registerNameCallback?.(url, actualTarget);
+      id = await chrome.downloads.download({ url, filename: actualTarget, conflictAction: 'uniquify', saveAs: false });
+    }
+    const state = await new Promise((resolve) => {
+      settled.set(id, resolve);
+      chrome.downloads.search({ id }).then(([item]) => {
+        if (!item || item.state !== 'in_progress') resolve(item?.state || 'interrupted');
+        else if (isStuck(item.danger)) resolve('danger');
+      });
     });
-  });
-  settled.delete(id);
-  const [item] = await chrome.downloads.search({ id });
-  const renamed = !item?.filename.replaceAll('\\', '/').endsWith('/' + filename);
-  return { id, state, error: item?.error, renamed, depth: filename.split('/').length };
+    settled.delete(id);
+    const [item] = await chrome.downloads.search({ id });
+    const renamed = !item?.filename.replaceAll('\\', '/').endsWith('/' + actualTarget);
+    return { id, state, error: item?.error, renamed, depth: actualTarget.split('/').length };
+  } finally {
+    clearName?.();
+  }
 }
 
 async function openDocsFromLocalZip(path, password = '', only = null) {
@@ -187,8 +205,90 @@ async function inspect(path, archiveId) {
   else await notify('압축 파일을 확인해 주세요', `${name} · 파일 ${reply.files}개\n누르면 확인 화면을 엽니다.`, REVIEW);
 }
 
-/** 메일·웹에서 메모리로 읽은 ZIP 속 지원 문서를 바로 일잘랩오피스 탭으로 엽니다. */
-export async function openZipDocsFromBytes({ name, bytes, origin = '', sourceTab = null, mailKey = '', allowedFormats = null, password = '' }) {
+/** 메모리 ZIP을 다운로드 폴더에 안전하게 압축 해제합니다(실행 파일은 자동 제외). */
+async function extractMemoryZipToDownloads({ name, bytes, password = '' }) {
+  const prefs = await zipSettings();
+  const base64 = bytesToBase64(bytes);
+  const reply = await enqueue(async () => {
+    const zip = await askOffscreen({
+      cmd: 'prepareBytes',
+      name,
+      base64,
+      password,
+      smartFolder: prefs.zipSmartFolder !== false,
+      skipRisky: true,
+    });
+    if (!zip.ok || zip.needPassword || zip.wrongPassword) return zip;
+    const saved = [];
+    let failed = '';
+    try {
+      await chrome.downloads.setUiOptions({ enabled: false }).catch(() => {});
+      const items = [...zip.items];
+      const work = async (limit) => {
+        for (let item; limit-- > 0 && !failed && (item = items.shift());) {
+          try {
+            const target = zip.folder ? `${zip.folder}/${item.path}` : item.path;
+            const result = await save(item.url, target);
+            saved.push(result);
+            if (!['complete', 'danger'].includes(result.state)) {
+              failed = result.error === 'USER_CANCELED' ? ASKING : '파일을 저장하지 못했습니다. 디스크 공간과 파일 이름을 확인해 주세요.';
+            }
+          } catch (error) { failed = `파일을 저장하지 못했습니다. (${error.message})`; }
+        }
+      };
+      await work(1);
+      await Promise.all(Array.from({ length: PARALLEL }, () => work(Infinity)));
+      if (failed) {
+        await Promise.all(saved.map(({ id: sid, state }) => (state === 'complete' ? chrome.downloads.removeFile(sid) : chrome.downloads.cancel(sid)).catch(() => {})));
+        await Promise.all(saved.map(({ id: sid }) => chrome.downloads.erase({ id: sid })));
+        return { ok: false, message: failed };
+      }
+      const blocked = saved.filter((item) => item.state === 'danger').length;
+      const done = saved.filter((item) => item.state === 'complete').sort((a, b) => a.depth - b.depth);
+      await Promise.all(done.slice(1).map(({ id: sid }) => chrome.downloads.erase({ id: sid })));
+      return {
+        ok: true,
+        files: done.length,
+        partial: zip.skipped > 0,
+        blocked,
+        riskyCount: zip.riskyCount || 0,
+        showId: done[0]?.id,
+        docCount: zip.docCount || 0,
+      };
+    } finally {
+      await chrome.downloads.setUiOptions({ enabled: true }).catch(() => {});
+      await askOffscreen({ cmd: 'release' });
+    }
+  }).catch((error) => ({ ok: false, message: `압축을 풀지 못했습니다. (${error.message})` }));
+
+  if (reply.ok) {
+    await addHistory({
+      id: crypto.randomUUID(),
+      name,
+      time: Date.now(),
+      path: '',
+      risky: [],
+      ok: true,
+      files: reply.files || 0,
+      partial: !!reply.partial,
+      blocked: reply.blocked || 0,
+      renamed: 0,
+      kept: false,
+      showId: reply.showId,
+      message: '',
+      docCount: reply.docCount || 0,
+    });
+    if (prefs.zipAutoOpen && reply.showId !== undefined) await showFolder(reply.showId);
+    if (prefs.zipNotify) {
+      const note = reply.riskyCount ? ` (실행 파일 ${reply.riskyCount}개 제외)` : '';
+      await notify('압축 풀기 완료', `${name} · 파일 ${reply.files}개${note}\n누르면 폴더를 열어요.`, reply.showId);
+    }
+  }
+  return reply;
+}
+
+/** 메일·웹에서 메모리로 읽은 ZIP을 다운로드 폴더에 자동으로 풀고, 안의 지원 문서를 바로 일잘랩오피스 탭으로 엽니다. */
+export async function openZipDocsFromBytes({ name, bytes, origin = '', sourceTab = null, mailKey = '', allowedFormats = null, password = '', alsoExtract = true }) {
   const blob = new Blob([bytes], { type: 'application/zip' });
   let result;
   try {
@@ -200,15 +300,30 @@ export async function openZipDocsFromBytes({ name, bytes, origin = '', sourceTab
   if (result.needPassword) {
     const id = crypto.randomUUID();
     const timer = setTimeout(() => memZips.delete(id), 15 * 60 * 1000);
-    memZips.set(id, { id, name, bytes, origin, sourceTab, mailKey, allowedFormats, risky: result.risky || [], timer });
+    memZips.set(id, { id, name, bytes, origin, sourceTab, mailKey, allowedFormats, alsoExtract, risky: result.risky || [], timer });
     await askPassword(id, name, { openDocs: true });
     return { ok: true, needPassword: true };
   }
-  if (!result.docs.length) {
-    throw new Error('ZIP 안에 열 수 있는 문서(PDF·HWP·HWPX·XLSX)가 없습니다. 내려받기를 이용하세요.');
+  let extracted = null;
+  if (alsoExtract) {
+    extracted = await extractMemoryZipToDownloads({ name, bytes, password });
+    if (extracted?.needPassword) {
+      const id = crypto.randomUUID();
+      const timer = setTimeout(() => memZips.delete(id), 15 * 60 * 1000);
+      memZips.set(id, { id, name, bytes, origin, sourceTab, mailKey, allowedFormats, alsoExtract, risky: result.risky || [], timer });
+      await askPassword(id, name, { openDocs: true });
+      return { ok: true, needPassword: true };
+    }
+    if (extracted?.wrongPassword) return { ok: false, wrongPassword: true, message: '암호가 맞지 않습니다.' };
   }
-  await openDocsCallback?.(result.docs, origin || name, sourceTab, { mailKey, pair: result.docs.length === 2 });
-  return { ok: true, count: result.docs.length, truncated: result.truncated || 0 };
+  if (result.docs.length) {
+    await openDocsCallback?.(result.docs, origin || name, sourceTab, { mailKey, pair: result.docs.length === 2 });
+    return { ok: true, count: result.docs.length, extractedFiles: extracted?.files || 0, truncated: result.truncated || 0 };
+  }
+  if (extracted?.ok) {
+    return { ok: true, count: 0, extractedFiles: extracted.files || 0, message: `압축을 풀었습니다(${extracted.files}개). 바로 열 수 있는 문서(PDF·HWP·HWPX·XLSX)는 없어 폴더에서 확인해 주세요.` };
+  }
+  throw new Error(extracted?.message || 'ZIP 안에 열 수 있는 문서(PDF·HWP·HWPX·XLSX)가 없습니다. 내려받기를 이용하세요.');
 }
 
 async function updateBadge() {
@@ -403,8 +518,9 @@ const actions = {
   },
 };
 
-export function initZipBackground({ openDocsBatch }) {
+export function initZipBackground({ openDocsBatch, registerDownloadName }) {
   openDocsCallback = openDocsBatch;
+  registerNameCallback = registerDownloadName;
 
   chrome.downloads.onChanged.addListener((delta) => {
     const waiting = settled.get(delta.id);

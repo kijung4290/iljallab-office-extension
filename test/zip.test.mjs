@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import JSZip from 'jszip';
 import { startBrowser, until } from './helpers/browser.mjs';
@@ -33,12 +35,13 @@ test('ZIP 엔진은 경로 이탈·실행 파일을 거르고 지원 문서만 �
   assert.equal(res.totalFiles, 3);
 });
 
-test('메일의 ZIP 첨부 옆 압축 풀고 열기를 누르면 내부 문서 2개를 나란히 엽니다', { timeout: 60_000 }, async () => {
+test('메일의 ZIP 첨부 옆 압축 풀고 열기를 누르면 다운로드 폴더에 안전하게 압축을 풀고 내부 문서 2개를 나란히 엽니다', { timeout: 60_000 }, async () => {
   const pdf = await makePdf();
   const zipBytes = await buildSampleZip({
     '안내문.pdf': pdf,
     '서식.pdf': pdf,
     '참고.txt': 'text only',
+    '위험.exe': 'MZfake',
   });
   const zipBase64 = Buffer.from(zipBytes).toString('base64');
 
@@ -79,6 +82,18 @@ test('메일의 ZIP 첨부 옆 압축 풀고 열기를 누르면 내부 문서 2
     await until(() => editor.evaluate(() => document.querySelectorAll('.tab').length === 2), 'ZIP 내부 문서 2개 탭');
     await until(() => editor.evaluate(() => document.querySelectorAll('.panes iframe.shown').length === 2), '2개 문서 나란히 보기');
     assert.equal(await editor.$eval('#reply-mail', (el) => !el.hidden), true);
+
+    // 다운로드 폴더에도 실행 파일을 제외하고 원래 이름으로 압축이 풀렸는지 확인합니다.
+    const extractedDir = join(chrome.downloads, '서식모음');
+    const extractedFiles = await until(async () => {
+      try {
+        const list = (await readdir(extractedDir)).sort();
+        return list.length === 3 ? list : null;
+      } catch { return null; }
+    }, '다운로드 폴더 압축 해제', 10_000);
+    assert.deepEqual(extractedFiles, ['서식.pdf', '안내문.pdf', '참고.txt']);
+    assert.equal(await readFile(join(extractedDir, '참고.txt'), 'utf8'), 'text only');
+
     await editor.close();
   } finally {
     await chrome.worker.evaluate(() => { if (globalThis.oldZipFetch) globalThis.fetch = globalThis.oldZipFetch; });

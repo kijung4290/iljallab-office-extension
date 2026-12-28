@@ -161,7 +161,7 @@ export async function handleMail(message, sender, readDocument, readZipBytes) {
       mailKey: file.mailKey || '',
       allowedFormats: options.formats,
     });
-    return { ok: true, count: res.count || 0, needPassword: Boolean(res.needPassword), truncated: res.truncated || 0 };
+    return { ok: true, count: res.count || 0, extractedFiles: res.extractedFiles || 0, needPassword: Boolean(res.needPassword), truncated: res.truncated || 0, message: res.message || '' };
   }
   return openMail(files,mode,source,options,readDocument);
 }

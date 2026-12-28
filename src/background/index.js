@@ -273,6 +273,10 @@ async function interceptDownload(item) {
 }
 /** 우리가 내려받는 파일의 이름입니다. 이름을 정하는 리스너가 있으면 크롬은 download()에 준 이름을 쓰지 않습니다. */
 const ownNames = new Map();
+function registerDownloadName(url, filename) {
+  ownNames.set(url, filename);
+  return () => { if (ownNames.get(url) === filename) ownNames.delete(url); };
+}
 chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
   if (ownNames.has(item.url)) {
     suggest({ filename: ownNames.get(item.url), conflictAction: 'uniquify' });
@@ -560,4 +564,4 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   })();
 });
 chrome.runtime.onStartup.addListener(() => { void clearDocs(); void clearPending(); });
-initZipBackground({ openDocsBatch });
+initZipBackground({ openDocsBatch, registerDownloadName });

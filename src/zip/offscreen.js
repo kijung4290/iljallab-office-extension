@@ -41,9 +41,56 @@ function bytesToBase64(bytes) {
   return btoa(binary);
 }
 
+function base64ToBytes(base64) {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function folderBaseName(name, items, smartFolder) {
+  const base = String(name || '압축').replace(/\.zip$/i, '').replace(/[. ]+$/, '') || '압축';
+  if (smartFolder && items.length === 1 && !items[0].path.includes('/')) return '';
+  const top = items[0].path.split('/')[0];
+  const singleFolder = items.every((item) => item.path.startsWith(top + '/'));
+  if (singleFolder) {
+    if (smartFolder) {
+      items.forEach((item) => { item.path = item.path.slice(top.length + 1); });
+      return top;
+    }
+    const same = [base, base.replace(/ \(\d+\)$/, '')].some((n) => n.toLowerCase() === top.toLowerCase());
+    if (same) items.forEach((item) => { item.path = item.path.slice(top.length + 1); });
+  }
+  return base;
+}
+
 const commands = {
   async inspect({ path }) {
     return summary((await open(path)).listing);
+  },
+  async prepareBytes({ name, base64, password = '', smartFolder = true, skipRisky = true }) {
+    const blob = new Blob([base64ToBytes(base64)], { type: 'application/zip' });
+    const listing = await listZip(blob);
+    const info = summary(listing);
+    const selected = listing.files.filter((file) => !skipRisky || !file.risky);
+    if (!selected.length) throw new ZipError('안전하게 풀 수 있는 파일이 없습니다.');
+    const targetLocked = selected.some((file) => file.encrypted);
+    if (targetLocked && !password) return { ...info, needPassword: true };
+    const skipped = listing.skipped + (listing.files.length - selected.length);
+    try {
+      const found = targetLocked ? await findKey(blob, selected, password) : {};
+      const items = [];
+      for (const file of selected) {
+        const url = URL.createObjectURL(file === found.file ? found.data : await readEntry(blob, file, found.key));
+        urls.push(url);
+        items.push({ path: file.path, url });
+      }
+      return { ...info, items, skipped, folder: folderBaseName(name, items, smartFolder) };
+    } catch (error) {
+      if (!(error instanceof WrongPassword)) throw error;
+      await commands.release();
+      return { ...info, wrongPassword: true };
+    }
   },
   async prepare({ path, allowRisky, password, smartFolder = true, skipRisky = false, only = null }) {
     const { blob, listing } = await open(path);
