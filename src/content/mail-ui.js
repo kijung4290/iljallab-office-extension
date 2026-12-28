@@ -1,7 +1,7 @@
 const css = `
 :host{all:initial;display:inline-block;vertical-align:middle;max-width:100%;--blue:#205db4;--text:#243854;--mute:#58687e;--paper:#f7f9fc;--line:#d9e3f0;--green:#11644a;--mint:#e2f5ed;--shade:#15356019;font:13px/1.45 system-ui,'Malgun Gothic',sans-serif;color:var(--text);letter-spacing:-.2px}
 :host([data-office=bar]){display:block;margin:8px 0 10px;clear:both}
-:host([data-office=file]){margin:2px 6px}
+:host([data-office=file]),:host([data-office=zip]){margin:2px 6px}
 :host([data-office=list]){margin-inline:5px}
 *{box-sizing:border-box}
 .wrap{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
@@ -23,7 +23,7 @@ small,time{font-size:12px;font-variant-numeric:tabular-nums;color:var(--mute);wh
 .tools:not(:empty){width:100%;border-top:1px solid var(--line);padding-top:7px}
 .tools small{margin-right:auto}
 button:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-.file button{font-size:12px;padding:3px 8px}
+.file button,.zip button{font-size:12px;padding:3px 8px}
 @media(prefers-color-scheme:dark){:host{--blue:#8ab7ff;--text:#edf2ff;--paper:#252f40;--line:#384860;--mute:#b8c5d8;--mint:#1c473c;--green:#8be5c2}.primary,.primary:hover{background:#235cae}.error{color:#ffaba6}}
 `;
 
@@ -66,7 +66,7 @@ function addBadge(box, state, options, list) {
   } else if (!list) box.append(part('small','답변 여부 미확인'));
 }
 export function drawMail(info,options,state,actions) {
-  const {list,files,heading,root} = info;
+  const {list,files,zips = [],heading,root} = info;
   const nodes = [];
   const {host,box} = panel(list?'list':'bar');
   if (!list) box.append(part('strong','일잘랩오피스'));
@@ -143,6 +143,15 @@ export function drawMail(info,options,state,actions) {
     if (f.anchor.matches('li,tr,[role=listitem]')) (f.anchor.querySelector('td:last-child')||f.anchor).append(file.host);
     else f.anchor.after(file.host);
     nodes.push(file.host);
+  }
+  for (const z of zips) {
+    const zipPanel = panel('zip');
+    const openZip = button('압축 풀고 열기', () => run([z], 'zip-open'), true);
+    openZip.ariaLabel = z.name + ' 압축 풀고 열기';
+    zipPanel.box.append(openZip, button('내려받기', () => run([z], 'download')));
+    if (z.anchor.matches('li,tr,[role=listitem]')) (z.anchor.querySelector('td:last-child') || z.anchor).append(zipPanel.host);
+    else z.anchor.after(zipPanel.host);
+    nodes.push(zipPanel.host);
   }
   return nodes;
 }

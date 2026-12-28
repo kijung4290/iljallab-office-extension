@@ -91,7 +91,7 @@ function dispose(root) {
   rendered.delete(root);
 }
 function draw(info,local,team,editing) {
-  const {root,files,key,list} = info;
+  const {root,files,zips = [],key,list} = info;
   const evidence = options.replies && replyEvidence(info);
   const mine = key && local[entryKey(key)];
   const shared = key && team[key];
@@ -117,20 +117,21 @@ function draw(info,local,team,editing) {
   }
   if (!list && tracker.status(info) === '답변 작성 중' && files.some(f=>f.status==='첨부함')) state.working='답변 작성 중 · 첨부 기록 있음';
   const previous = rendered.get(root);
-  const signature = JSON.stringify([key,info.id,list,record?.kind,record?.at,evidence?.link,state.working,selected,state.warning,state.kinds,state.team,files.map(f=>[f.fileId,f.status,f.url])]);
+  const signature = JSON.stringify([key,info.id,list,record?.kind,record?.at,evidence?.link,state.working,selected,state.warning,state.kinds,state.team,files.map(f=>[f.fileId,f.status,f.url]),zips.map(z=>[z.fileId,z.url])]);
   if (previous && previous.signature === signature && previous.heading === info.heading &&
-      previous.nodes.every(node=>node.isConnected) && files.every((file,i)=>file.anchor===previous.files[i].anchor && file.trigger===previous.files[i].trigger)) return;
+      previous.nodes.every(node=>node.isConnected) && files.every((file,i)=>file.anchor===previous.files[i]?.anchor && file.trigger===previous.files[i]?.trigger) &&
+      zips.every((zip,i)=>zip.anchor===previous.zips?.[i]?.anchor && zip.trigger===previous.zips?.[i]?.trigger)) return;
   dispose(root);
   const nodes = drawMail(info,options,state,{checked,open:(items,mode)=>openFiles(info,items,mode),mark:kind=>mark(info,kind),
     confirm:async()=>{await confirmAddress(options.sharedAccount);schedule();}});
-  rendered.set(root,{signature,heading:info.heading,files,nodes});
+  rendered.set(root,{signature,heading:info.heading,files,zips,nodes});
 }
 
 async function scan() {
   if (busy) { again=true; return; }
   busy=true;
   try {
-    options ??= await chrome.storage.local.get({...DEFAULTS, sharedAccount:''});
+    options ??= await chrome.storage.local.get({...DEFAULTS, sharedAccount:'', zipMailButton:true});
     if (!enabled()) {
       for (const root of rendered.keys()) dispose(root);
       reads=[];
@@ -152,15 +153,18 @@ async function scan() {
     const infos = [...reads,...list];
     const keys = new Set();
     for (const info of infos) {
-      const files = options.mailButtons && !info.list ? attachments(info.root,options.formats) : [];
+      const found = options.mailButtons && !info.list ? attachments(info.root,options.formats,options.zipMailButton !== false) : [];
+      const files = found.filter((f) => !f.isZip);
+      const zips = found.filter((f) => f.isZip);
       info.files = files;
+      info.zips = zips;
       if (info.key) {
         keys.add(entryKey(info.key));
         keys.add(entryKey(info.key)+'.kinds');
       }
-      for (const file of files) {
+      for (const file of found) {
         file.fileId = await digest([info.key || [ephemeral,lastPage,info.id], file.part, file.name]);
-        if (info.key) keys.add(fileKey(file.fileId));
+        if (info.key && !file.isZip) keys.add(fileKey(file.fileId));
       }
     }
     const [local,team,live] = await Promise.all([
@@ -171,7 +175,7 @@ async function scan() {
     const keep = new Set();
     const updates = {};
     for (const info of infos) {
-      if (!info.root.isConnected || (!info.list && !options.replies && !info.files.length)) continue;
+      if (!info.root.isConnected || (!info.list && !options.replies && !info.files.length && !info.zips.length)) continue;
       if (info.key && options.fileHistory && info.files.length) {
         const key = entryKey(info.key)+'.kinds';
         const kinds = [...new Set(info.files.map(f=>extensionOf(f.name)))];

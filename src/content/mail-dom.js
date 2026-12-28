@@ -96,19 +96,22 @@ export function mailRoots() {
   return { reads, rows: rows.slice(0, 100) };
 }
 
-function readName(raw) {
+function readName(raw, allowZip = false) {
+  const pattern = allowZip
+    ? /^(.{1,220}?\.(?:pdf|hwpx?|xlsx|zip))(?=$|[\s(,·]|\d+(?:\.\d+)?\s*[KMG]?B)/i
+    : /^(.{1,220}?\.(?:pdf|hwpx?|xlsx))(?=$|[\s(,·]|\d+(?:\.\d+)?\s*[KMG]?B)/i;
   const value = String(raw || '').replace(/[\u200b\u200e\u200f]/g, '').trim()
     .replace(/^(?:(?:첨부파일명|첨부파일|첨부|attachment|내려받기|다운로드|download|PC에\s*저장)\s*[:：]?\s*)+/i, '')
-    .match(/^(.{1,220}?\.(?:pdf|hwpx?|xlsx))(?=$|[\s(,·]|\d+(?:\.\d+)?\s*[KMG]?B)/i)?.[1];
+    .match(pattern)?.[1];
   return value ? safeName(value) : '';
 }
-function downloadInfo(el) {
+function downloadInfo(el, allowZip = false) {
   const parts = el.getAttribute('download_url')?.match(/^[^:]*:(.*?):(https?:\/\/.*)$/);
   const raw = parts?.[2] || el.dataset.downloadUrl || el.getAttribute('href');
-  const name = [el.download, parts?.[1], el.dataset.fileName, el.dataset.filename, el.title, el.ariaLabel, el.textContent].map(readName).find(Boolean);
+  const name = [el.download, parts?.[1], el.dataset.fileName, el.dataset.filename, el.title, el.ariaLabel, el.textContent].map((v) => readName(v, allowZip)).find(Boolean);
   return { name, raw };
 }
-export function attachments(root, formats) {
+export function attachments(root, formats, includeZip = false) {
   const entries = [];
   const seen = new Set();
   const candidates = new Set();
@@ -119,8 +122,11 @@ export function attachments(root, formats) {
   }
   for (const el of candidates) {
     if (!visible(el)) continue;
-    const { name } = downloadInfo(el);
-    if (!name || !isSupported(name) || !formats.includes(extensionOf(name))) continue;
+    const { name } = downloadInfo(el, includeZip);
+    if (!name) continue;
+    const ext = extensionOf(name);
+    const isZip = ext === 'zip';
+    if (isZip ? !includeZip : (!isSupported(name) || !formats.includes(ext))) continue;
     if (!el.matches(NAME + ',' + ROW) && el.querySelector(NAME)) continue;
     const item = el.closest(ROW) || el.closest('a,button') || el.parentElement;
     if (!root.contains(item) || item === root) continue;
@@ -128,8 +134,8 @@ export function attachments(root, formats) {
     const controls = [item, ...all(item, 'a,button,[role=button],[download_url],[data-download-url]')];
     const trigger = controls.find(c => c.hasAttribute('download') || c.hasAttribute('download_url') || c.dataset.downloadUrl ||
       (c.matches('a,button,[role=button]') && /download|내려받기|다운로드|PC에 저장/i.test([c.title,c.ariaLabel,c.className,c.getAttribute('href'),c.textContent.trim().slice(0,24)].join(' ')))) ||
-      controls.find(c => c.matches('a,button') && downloadInfo(c).name);
-    const raw = trigger && downloadInfo(trigger).raw;
+      controls.find(c => c.matches('a,button') && downloadInfo(c, includeZip).name);
+    const raw = trigger && downloadInfo(trigger, includeZip).raw;
     let url = '';
     if (raw && !/^(#|javascript:)/i.test(raw)) {
       try { url = new URL(raw,location.href).href; } catch { /* 사이트 자체 내려받기 사용 */ }
@@ -137,7 +143,7 @@ export function attachments(root, formats) {
     if (!trigger && !url) continue;
     const anchor = item.closest('a,button,[role="button"]') || item;
     const order = entries.filter(other=>other.name===name).length;
-    entries.push({ name, item, anchor, url, trigger, part: item.dataset.attachmentId || order });
+    entries.push({ name, item, anchor, url, trigger, isZip, part: item.dataset.attachmentId || order });
     seen.add(item);
   }
   return entries;

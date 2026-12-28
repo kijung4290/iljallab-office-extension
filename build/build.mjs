@@ -164,7 +164,15 @@ const [lists] = await Promise.all([
   Promise.all(Object.entries(editors).map(([name, options]) => buildEditor(name, options))),
   build({
     ...common, format: 'esm', outdir: dist,
-    entryPoints: { background: join(project, 'src/background/index.js'), popup: join(project, 'src/popup/popup.js'), view: join(project, 'src/page/view.js'), doc: join(project, 'src/page/doc.js'), team: join(project,'src/page/team-options.js') },
+    entryPoints: {
+      background: join(project, 'src/background/index.js'),
+      popup: join(project, 'src/popup/popup.js'),
+      view: join(project, 'src/page/view.js'),
+      doc: join(project, 'src/page/doc.js'),
+      team: join(project, 'src/page/team-options.js'),
+      offscreen: join(project, 'src/zip/offscreen.js'),
+      password: join(project, 'src/zip/password.js'),
+    },
   }),
   build({
     ...common, format: 'iife', outdir: dist,

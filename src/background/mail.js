@@ -2,6 +2,7 @@ import { getDoc, putDoc, dropDoc } from '../page/store.js';
 import { isSupported, extensionOf, safeName } from '../page/formats.js';
 import { providerOf, settings, validKey, fileKey, liveKey } from '../page/mail-settings.js';
 import { exchange } from '../page/team.js';
+import { openZipDocsFromBytes } from './zip.js';
 
 const hostnames = {
   daum: ['daum.net', 'kakao.com', 'daumcdn.net', 'kakaocdn.net'],
@@ -116,7 +117,7 @@ export function openMail(files, mode, source, options, readDocument) {
   queue = result.catch(() => {});
   return result;
 }
-export async function handleMail(message, sender, readDocument) {
+export async function handleMail(message, sender, readDocument, readZipBytes) {
   const source = sender.tab;
   const provider = providerOf(sender.url);
   const options = await settings();
@@ -133,10 +134,13 @@ export async function handleMail(message, sender, readDocument) {
   }
   const { files, mode } = message;
   if (!options.mailButtons || !Array.isArray(files) || !files.length || files.length > 100 ||
-    !['open','pair','preview','download'].includes(mode) || (mode === 'pair' && files.length !== 2) ||
-    (['preview','download'].includes(mode) && files.length !== 1)) throw new Error('선택한 파일을 확인하세요.');
+    !['open','pair','preview','download','zip-open'].includes(mode) || (mode === 'pair' && files.length !== 2) ||
+    (['preview','download','zip-open'].includes(mode) && files.length !== 1)) throw new Error('선택한 파일을 확인하세요.');
+  const zipMode = mode === 'zip-open' || (mode === 'download' && extensionOf(files[0]?.name) === 'zip');
   for (const file of files) {
-    if (!isSupported(file.name) || file.name !== safeName(file.name) || !options.formats.includes(extensionOf(file.name)) ||
+    const ext = extensionOf(file.name);
+    const okFormat = zipMode ? ext === 'zip' : (isSupported(file.name) && options.formats.includes(ext));
+    if (!okFormat || file.name !== safeName(file.name) ||
         !validKey(file.fileId) || (file.mailKey && !validKey(file.mailKey)) || file.read ||
         (file.url && !allowedFile(file.url,source.url))) throw new Error('이 첨부는 메일의 내려받기를 이용하세요.');
   }
@@ -145,6 +149,19 @@ export async function handleMail(message, sender, readDocument) {
     if (file.url) await chrome.downloads.download({url:file.url,filename:file.name,conflictAction:'uniquify'});
     else await readNative(file,source,mode);
     return {ok:true};
+  }
+  if (mode === 'zip-open') {
+    const [file] = files;
+    const data = file.url ? await readZipBytes(file.url, file.name) : await readNative(file, source, mode);
+    const res = await openZipDocsFromBytes({
+      name: data.name,
+      bytes: data.bytes,
+      origin: new URL(source.url).hostname,
+      sourceTab: source,
+      mailKey: file.mailKey || '',
+      allowedFormats: options.formats,
+    });
+    return { ok: true, count: res.count || 0, needPassword: Boolean(res.needPassword), truncated: res.truncated || 0 };
   }
   return openMail(files,mode,source,options,readDocument);
 }

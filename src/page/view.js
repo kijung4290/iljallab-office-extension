@@ -3,6 +3,7 @@ import { ask } from './ask.js';
 import { openAttachDialog } from './attach-dialog.js';
 import { EDITOR_OF, EXTENSIONS, extensionOf, isSupported, safeName } from './formats.js';
 import { dropDoc, getDoc, putDoc } from './store.js';
+import { extractOfficeDocs, WrongPassword, ZipError } from '../zip/zip.js';
 
 const $ = (query) => document.querySelector(query);
 const [strip, panes, divider, zones] = ['.tabs', '.panes', '.divider', '.drop-zones'].map($);
@@ -168,20 +169,50 @@ async function closeDoc(id) {
 
 async function openFiles(files, beside = null) {
   const supported = files.filter((file) => isSupported(file.name));
-  if (files.length && !supported.length) await ask({ message: 'PDF, HWP, HWPX, XLSX 파일만 열 수 있습니다.', buttons: ['확인'] });
+  const zips = files.filter((file) => extensionOf(file.name) === 'zip');
+  if (files.length && !supported.length && !zips.length) {
+    await ask({ message: 'PDF, HWP, HWPX, XLSX 또는 ZIP 파일만 열 수 있습니다.', buttons: ['확인'] });
+  }
   const added = [];
   for (const file of supported) {
     const id = await putDoc({ name: safeName(file.name), bytes: new Uint8Array(await file.arrayBuffer()), handle: file.handle ?? null, origin: '' });
     await addDoc(id, false);
     added.push(id);
   }
+  for (const zipFile of zips) {
+    try {
+      let result = await extractOfficeDocs(zipFile);
+      while (result.needPassword) {
+        const password = prompt(`'${zipFile.name}'의 암호를 입력해 주세요.`);
+        if (password === null) { result = { docs: [] }; break; }
+        try {
+          result = await extractOfficeDocs(zipFile, { password });
+        } catch (error) {
+          if (error instanceof WrongPassword) { alert('암호가 맞지 않습니다. 다시 입력해 주세요.'); continue; }
+          throw error;
+        }
+      }
+      if (!result.docs.length && !added.length) {
+        await ask({ message: `'${zipFile.name}' 안에 열 수 있는 문서(PDF·HWP·HWPX·XLSX)가 없습니다.`, buttons: ['확인'] });
+        continue;
+      }
+      for (const doc of result.docs) {
+        const id = await putDoc({ name: doc.name, bytes: doc.bytes, handle: null, origin: safeName(zipFile.name) });
+        await addDoc(id, false);
+        added.push(id);
+      }
+    } catch (error) {
+      await ask({ message: error instanceof ZipError ? error.message : `'${zipFile.name}' 압축을 풀지 못했습니다.`, buttons: ['확인'] });
+    }
+  }
   if (!added.length) return;
   activate(added.at(-1));
   if (beside) setPair(beside, added.at(-1));
+  else if (!beside && zips.length && added.length === 2 && docs.size === 2) setPair(added[0], added[1]);
 }
 /** 파일 고르기 창은 누른 화면(iframe)에서 열어야 합니다. */
 async function pickFiles(view = window) {
-  const types = [{ description: '문서', accept: { 'application/octet-stream': EXTENSIONS.map((ext) => `.${ext}`) } }];
+  const types = [{ description: '문서 및 ZIP', accept: { 'application/octet-stream': [...EXTENSIONS, 'zip'].map((ext) => `.${ext}`) } }];
   try {
     const handles = await view.showOpenFilePicker({ multiple: true, types });
     return await Promise.all(handles.map(async (handle) => Object.assign(await handle.getFile(), { handle })));

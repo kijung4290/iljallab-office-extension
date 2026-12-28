@@ -3,6 +3,7 @@ import { extensionOf, isSupported, matchesFormat, nameFromResponse, safeName } f
 
 import { settings, fileKey, liveKey } from '../page/mail-settings.js';
 import { handleMail, consumeRequest } from './mail.js';
+import { initZipBackground, openZipDocsFromBytes } from './zip.js';
 const PENDING_TTL = 15 * 60 * 1000;
 const CHUNK_SIZE = 3 * 1024 * 1024;
 const viewUrl = (query) => chrome.runtime.getURL(`view.html?${new URLSearchParams(query)}`);
@@ -129,6 +130,57 @@ async function readDocument(url, suggestedName = '') {
   return { name, bytes, blobTabId };
 }
 
+/** ZIP 파일을 메모리로 읽어 헤더를 확인합니다. */
+async function readZipBytes(url, suggestedName = '') {
+  let bytes;
+  let blobTabId = null;
+  let name = safeName(suggestedName);
+  if (url.startsWith('blob:')) {
+    ({ bytes, tabId: blobTabId } = await readPageBlob(url));
+  } else {
+    const response = await fetch(url, { credentials: 'include' });
+    if (!response.ok) throw new Error(`서버가 파일을 주지 않았습니다. (${response.status})`);
+    if (extensionOf(name) !== 'zip') name = nameFromResponse(response.headers.get('content-disposition'), response.url);
+    bytes = new Uint8Array(await response.arrayBuffer());
+  }
+  if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
+    throw new Error('ZIP 파일 대신 다른 내용이 왔습니다. 로그인이 풀렸거나 한 번만 받을 수 있는 주소일 수 있습니다.');
+  }
+  return { name: extensionOf(name) === 'zip' ? name : `${name || '압축'}.zip`, bytes, blobTabId };
+}
+
+async function openDocsBatch(docs, origin, sourceTab = null, { mailKey = '', pair = false } = {}) {
+  if (!docs.length) return;
+  const ids = [];
+  for (const doc of docs) {
+    const id = await putDoc({
+      name: doc.name,
+      bytes: doc.bytes,
+      origin,
+      sourceTabId: sourceTab?.id ?? null,
+      sourceTitle: sourceTab?.title ?? '',
+      sourceUrl: sourceTab?.url ?? '',
+      mailKey: mailKey || undefined,
+    });
+    ids.push(id);
+  }
+  const split = Boolean(pair && ids.length === 2);
+  if ((await settings()).oneTab) {
+    const contexts = await chrome.runtime.getContexts({ contextTypes: ['TAB'] });
+    const tabIds = new Set(contexts.filter(({ documentUrl }) => documentUrl?.startsWith(viewUrl({})) && !documentUrl.includes('preview=1')).map(({ tabId }) => tabId));
+    const tabs = (await Promise.all([...tabIds].map((tabId) => chrome.tabs.get(tabId).catch(() => null)))).filter(Boolean);
+    const [tab] = tabs.sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0));
+    if (tab && await chrome.runtime.sendMessage({ type: 'mail-show', tabId: tab.id, ids, split, sourceTabId: sourceTab?.id ?? null }).catch(() => false)) {
+      await chrome.tabs.update(tab.id, { active: true });
+      await chrome.windows.update(tab.windowId, { focused: true });
+      return;
+    }
+  }
+  const params = new URLSearchParams(ids.map((id) => ['doc', id]));
+  if (split) params.set('pair', '1');
+  await chrome.tabs.create({ url: `${chrome.runtime.getURL('view.html')}?${params}` });
+}
+
 async function openDocument({ name, bytes }, origin, sourceTab = null) {
   const id = await putDoc({
     name,
@@ -154,6 +206,19 @@ async function addToOpenTab(id) {
 }
 async function openUrl(url, name, sourceTab = null) {
   try {
+    if (extensionOf(name || (() => { try { return new URL(url).pathname; } catch { return ''; } })()) === 'zip') {
+      const read = await readZipBytes(url, name);
+      const resolvedTab = sourceTab ?? await findSourceTab('', url, read.blobTabId);
+      const options = await settings();
+      await openZipDocsFromBytes({
+        name: read.name,
+        bytes: read.bytes,
+        origin: siteOf(resolvedTab?.url || url),
+        sourceTab: resolvedTab,
+        allowedFormats: options.formats,
+      });
+      return;
+    }
     const read = await readDocument(url, name);
     const resolvedTab = sourceTab ?? await findSourceTab('', url, read.blobTabId);
     await openDocument(read, siteOf(resolvedTab?.url || url), resolvedTab);
@@ -170,9 +235,25 @@ async function interceptDownload(item) {
   const options = await settings();
   const { openDownloads, formats } = options;
   const name = safeName(item.filename);
+  const ext = extensionOf(name);
   const request = consumeRequest(item, name);
   if (request?.mode === 'download') { request.finish(true); return false; }
-  if ((!request && !openDownloads) || !formats.includes(extensionOf(name))) return false;
+  if (ext === 'zip') {
+    if (request?.mode !== 'zip-open') return false;
+    const url = item.finalUrl || item.url;
+    if (!/^(https?|blob|data):/.test(url)) { request.finish(null); return false; }
+    let read;
+    try { read = await readZipBytes(url, name); } catch (error) {
+      request.finish(null);
+      console.info('ZIP 내려받기로 넘깁니다.', error.message);
+      return false;
+    }
+    request.finish(read);
+    await chrome.downloads.cancel(item.id).catch(() => {});
+    await chrome.downloads.erase({ id: item.id }).catch(() => {});
+    return true;
+  }
+  if ((!request && !openDownloads) || !formats.includes(ext)) return false;
   const url = item.finalUrl || item.url;
   if (!/^(https?|blob|data):/.test(url)) return false;
   let read;
@@ -198,7 +279,7 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
     ownNames.delete(item.url);
     return undefined;
   }
-  if (item.byExtensionId || !isSupported(item.filename)) return undefined;
+  if (item.byExtensionId || (!isSupported(item.filename) && extensionOf(item.filename) !== 'zip')) return undefined;
   interceptDownload(item).then((opened) => { if (!opened) suggest(); }, error => {
     console.warn('편집기에서 열지 못해 내려받습니다.', error.name);
     suggest();
@@ -361,7 +442,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => { if (info.menuItemId =
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return undefined;
   if (['mail-files','mail-team','mail-live'].includes(message.type)) {
-    handleMail(message,sender,readDocument).then(reply,error => reply({ok:false,error:error.message}));
+    handleMail(message,sender,readDocument,readZipBytes).then(reply,error => reply({ok:false,error:error.message}));
     return true;
   }
   if (message.type === 'mail-edit' && sender.url?.startsWith(chrome.runtime.getURL('view.html'))) {
@@ -479,3 +560,4 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   })();
 });
 chrome.runtime.onStartup.addListener(() => { void clearDocs(); void clearPending(); });
+initZipBackground({ openDocsBatch });
