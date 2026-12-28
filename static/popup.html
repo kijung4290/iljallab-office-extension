@@ -2,19 +2,37 @@
 <html lang="ko">
 <head><meta charset="utf-8"><title>일잘랩오피스</title><link rel="stylesheet" href="style.css"><script type="module" src="popup.js"></script></head>
 <body class="popup">
-  <header><img src="icons/48.png" alt="" width="28" height="28"><strong>일잘랩오피스</strong></header>
+  <header><img src="icons/48.png" alt="" width="28" height="28"><strong>일잘랩오피스</strong><small>v0.3.0</small></header>
   <button id="open-here" class="button primary" type="button" hidden>지금 보는 문서 고치기</button>
   <button id="open-file" class="button" type="button">내 컴퓨터의 파일 열기</button>
-  <section>
-    <label class="switch"><span>첨부를 받을 때 바로 열기</span><input id="open-downloads" type="checkbox" role="switch"></label>
-    <fieldset>
-      <legend>바로 열 형식</legend>
-      <label><input type="checkbox" name="format" value="pdf">PDF</label>
-      <label><input type="checkbox" name="format" value="hwp">HWP</label>
-      <label><input type="checkbox" name="format" value="hwpx">HWPX</label>
-      <label><input type="checkbox" name="format" value="xlsx">XLSX</label>
-    </fieldset>
-    <label class="switch"><span>열린 편집기에 탭으로 모으기</span><input id="one-tab" type="checkbox" role="switch"></label>
+  <nav aria-label="설정 분류">
+    <button data-page="mail" aria-pressed="true">붙임자료</button>
+    <button data-page="reply">답변 관리</button>
+    <button data-page="save">저장·설정</button>
+  </nav>
+  <section id="mail">
+    <label class="switch">파일 옆에 일잘랩 열기<input type="checkbox" role="switch" id="mailButtons"></label>
+    <label class="switch">모두 열기·선택·나란히 보기<input type="checkbox" role="switch" id="bulk"></label>
+    <label class="switch">미리보기<input type="checkbox" role="switch" id="preview"></label>
+    <label class="switch">내 문서 작업 상태 표시<input type="checkbox" role="switch" id="fileHistory"></label>
+    <fieldset id="formats"><legend>열 수 있는 문서</legend></fieldset>
+    <label class="switch">내려받을 때 자동으로 열기<input id="open-downloads" type="checkbox" role="switch"></label>
+    <label class="switch">열린 편집기에 탭으로 모으기<input id="one-tab" type="checkbox" role="switch"></label>
   </section>
-</body>
-</html>
+  <section id="reply" hidden>
+    <label class="switch">메일에 답변 상태 표시<input type="checkbox" role="switch" id="replies"></label>
+    <label class="switch">메일 목록에 상태와 문서 형식 표시<input type="checkbox" role="switch" id="list"></label>
+    <label class="switch">답변 날짜와 시각 표시<input type="checkbox" role="switch" id="dates"></label>
+    <fieldset id="providers"><legend>사용할 웹메일</legend></fieldset>
+    <p>공용메일에서 확인되는 답장은 다른 직원의 PC에도 표시됩니다. 직접 표시한 완료 기록은 같은 공유 폴더를 연결한 PC에서 볼 수 있습니다.</p>
+    <button id="team" class="button">공유 폴더 설정</button>
+  </section>
+  <section id="save" hidden>
+    <label class="field">기관명<input id="organization" maxlength="70" placeholder="기관명 입력" type="text"></label>
+    <label class="field">PC에 저장할 때<select id="savePattern"></select></label>
+    <label class="field">메일에 첨부할 때<select id="attachPattern"></select></label>
+    <p id="example"></p>
+    <footer><button class="button" id="erase">내 기록 삭제</button><button class="button" id="reset">설정 초기화</button></footer>
+  </section>
+  <div id="notice" role="status" hidden></div>
+</body></html>

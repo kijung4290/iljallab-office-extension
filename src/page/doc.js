@@ -1,6 +1,7 @@
 /** 문서 하나를 여는 화면입니다. 탭 화면(view.js) 안의 iframe에서 돕니다. */
 import { ask } from './ask.js';
 import { putDoc, getDoc } from './store.js';
+import { settings, patternedName, fileKey } from './mail-settings.js';
 import { EDITOR_OF, MIME, extensionOf, matchesFormat, safeName } from './formats.js';
 
 const $ = (id) => document.getElementById(id);
@@ -99,7 +100,9 @@ async function withGesture(message, button, action) {
     throw error;
   }
 }
-const pickSaveFile = (name, filters) => withGesture('저장할 위치를 골라 주세요.', '위치 고르기', () => {
+const pickSaveFile = (name, filters) => withGesture('저장할 위치를 골라 주세요.', '위치 고르기', async () => {
+  const options = await settings();
+  name = patternedName(name, options.savePattern, options.organization);
   const extension = extensionOf(name);
   const types = pickerTypes(filters ?? [{ name: extension.toUpperCase(), extensions: [extension] }]);
   const fits = (type) => Object.values(type.accept)[0].includes(`.${extension}`);
@@ -160,6 +163,7 @@ const asks = {
       unsavedPath = null;
       modified = true;
       await putDoc(doc);
+      if (doc.fileId && (await settings()).fileHistory) await chrome.storage.local.set({[fileKey(doc.fileId)]:{kind:'saved',at:Date.now()}});
       showName();
     }
     setStatus('저장됨');

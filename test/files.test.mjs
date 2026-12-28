@@ -57,7 +57,7 @@ test('저장 위치 고르기를 취소하면 한 번만 묻고 고친 내용을
 
 test('팝업에서 형식을 끄면 설정이 남습니다', { timeout: 20_000 }, async () => {
   const page = await chrome.browser.newPage();
-  await page.setViewport({ width: 300, height: 380 });
+  await page.setViewport({ width: 350, height: 510 });
   await page.goto(url('popup.html'));
   await until(() => page.evaluate(() => document.querySelector('[value="pdf"]').checked), '설정');
   await shot(page, 'popup');

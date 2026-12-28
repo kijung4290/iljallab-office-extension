@@ -1,10 +1,10 @@
 import { allPending, clearDocs, clearPending, dropDocsOfTab, dropPending, getPending, putDoc, putPending } from '../page/store.js';
-import { EXTENSIONS, extensionOf, isSupported, matchesFormat, nameFromResponse, safeName } from '../page/formats.js';
+import { extensionOf, isSupported, matchesFormat, nameFromResponse, safeName } from '../page/formats.js';
 
-const DEFAULTS = { openDownloads: true, formats: EXTENSIONS, oneTab: true };
+import { settings, fileKey, liveKey } from '../page/mail-settings.js';
+import { handleMail, consumeRequest } from './mail.js';
 const PENDING_TTL = 15 * 60 * 1000;
 const CHUNK_SIZE = 3 * 1024 * 1024;
-const settings = () => chrome.storage.local.get(DEFAULTS);
 const viewUrl = (query) => chrome.runtime.getURL(`view.html?${new URLSearchParams(query)}`);
 
 function siteOf(url) {
@@ -144,7 +144,7 @@ async function openDocument({ name, bytes }, origin, sourceTab = null) {
 /** 이미 열린 편집기가 있으면 가장 최근에 쓴 곳에 문서 탭을 더합니다. */
 async function addToOpenTab(id) {
   const contexts = await chrome.runtime.getContexts({ contextTypes: ['TAB'] });
-  const ids = new Set(contexts.filter(({ documentUrl }) => documentUrl?.startsWith(viewUrl({}))).map(({ tabId }) => tabId));
+  const ids = new Set(contexts.filter(({ documentUrl }) => documentUrl?.startsWith(viewUrl({})) && !documentUrl.includes('preview=1')).map(({ tabId }) => tabId));
   const tabs = (await Promise.all([...ids].map((tabId) => chrome.tabs.get(tabId).catch(() => null)))).filter(Boolean);
   const [tab] = tabs.sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0));
   if (!tab || !await chrome.runtime.sendMessage({ type: 'add-doc', tabId: tab.id, id }).catch(() => false)) return false;
@@ -167,18 +167,25 @@ async function openUrl(url, name, sourceTab = null) {
  * 이름을 정하는 동안 크롬은 다운로드를 끝내지 않습니다. 그 사이에 파일을 읽고, 읽지 못하면 원래 다운로드를 그대로 마칩니다.
  */
 async function interceptDownload(item) {
-  const { openDownloads, formats } = await settings();
+  const options = await settings();
+  const { openDownloads, formats } = options;
   const name = safeName(item.filename);
-  if (!openDownloads || !formats.includes(extensionOf(name))) return false;
+  const request = consumeRequest(item, name);
+  if (request?.mode === 'download') { request.finish(true); return false; }
+  if ((!request && !openDownloads) || !formats.includes(extensionOf(name))) return false;
   const url = item.finalUrl || item.url;
   if (!/^(https?|blob|data):/.test(url)) return false;
   let read;
   try { read = await readDocument(url, name); } catch (error) {
+    request?.finish(null);
     console.info('내려받기로 넘깁니다.', error.message);
     return false;
   }
-  const sourceTab = await findSourceTab(item.referrer, url, read.blobTabId);
-  await openDocument(read, siteOf(item.referrer || sourceTab?.url || url), sourceTab);
+  if (request) request.finish(read);
+  else {
+    const sourceTab = await findSourceTab(item.referrer, url, read.blobTabId);
+    await openDocument(read, siteOf(item.referrer || sourceTab?.url || url), sourceTab);
+  }
   await chrome.downloads.cancel(item.id).catch(() => {});
   await chrome.downloads.erase({ id: item.id }).catch(() => {});
   return true;
@@ -192,7 +199,10 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
     return undefined;
   }
   if (item.byExtensionId || !isSupported(item.filename)) return undefined;
-  interceptDownload(item).then((opened) => { if (!opened) suggest(); }, () => suggest());
+  interceptDownload(item).then((opened) => { if (!opened) suggest(); }, error => {
+    console.warn('편집기에서 열지 못해 내려받습니다.', error.name);
+    suggest();
+  });
   return true;
 });
 
@@ -233,8 +243,8 @@ async function listAttachTabs({ sourceTabIds = [], sourceOrigins = [] } = {}) {
 
 async function injectAttachScript(tabId, pending) {
   await chrome.scripting.executeScript({ target: { tabId }, files: ['attach.js'] });
-  const filesMeta = pending.files.map((file, index) => ({ index, name: file.name, mime: file.mime, size: file.bytes.byteLength }));
-  return chrome.tabs.sendMessage(tabId, { type: 'iljallab-attach-start', pendingId: pending.id, files: filesMeta });
+  const filesMeta = pending.files.map((file, index) => ({ index, name: file.name, mime: file.mime, size: file.bytes.byteLength, fileId:file.fileId }));
+  return chrome.tabs.sendMessage(tabId, { type: 'iljallab-attach-start', pendingId: pending.id, files: filesMeta, replyKey:pending.replyKey }, {frameId:0});
 }
 
 async function startMailAttach({ pendingId, tabId }) {
@@ -258,9 +268,13 @@ async function startMailAttach({ pendingId, tabId }) {
   await chrome.windows.update(tab.windowId, { focused: true });
 
   try {
+    if (pending.replyKey) {
+      const prepared = await chrome.tabs.sendMessage(tabId, {type:'mail-reply',key:pending.replyKey}, {frameId:0});
+      if (!prepared?.ok) throw new Error(prepared?.error || '원래 메일을 다시 열어 주세요.');
+    }
     const result = await injectAttachScript(tabId, updated);
     if (result?.status === 'error') return { ok: false, error: `메일에 첨부하지 못했습니다. (${result.error})` };
-    if (result?.status === 'attached') await dropPending(pendingId);
+    if (result?.status === 'attached') await finishPending(pendingId,tabId,true);
     return { ok: true, ...result };
   } catch (error) {
     return { ok: false, error: `메일 화면에 연결하지 못했습니다. (${error.message})` };
@@ -325,9 +339,13 @@ async function attachInSubframes(tabId, tabHost, pendingId) {
   return { ok: true, attached: Boolean(hit?.result?.attached), via: 'subframe-input' };
 }
 
-async function finishPending(pendingId, excludeTabId = null) {
+async function finishPending(pendingId, excludeTabId = null, attached = false) {
   const pending = await getPending(pendingId);
   if (!pending) return;
+  if (attached && (await settings()).fileHistory) {
+    const keys = pending.files.map(f => f.fileId).filter(Boolean);
+    await chrome.storage.local.set(Object.fromEntries(keys.map(id => [fileKey(id), {kind:'attached',at:Date.now()}])));
+  }
   await dropPending(pendingId);
   for (const tabId of pending.tabIds ?? []) {
     if (tabId !== excludeTabId) {
@@ -342,6 +360,16 @@ chrome.runtime.onInstalled.addListener(() => {
 chrome.contextMenus.onClicked.addListener((info, tab) => { if (info.menuItemId === 'open-link') void openUrl(info.linkUrl, '', tab); });
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return undefined;
+  if (['mail-files','mail-team','mail-live'].includes(message.type)) {
+    handleMail(message,sender,readDocument).then(reply,error => reply({ok:false,error:error.message}));
+    return true;
+  }
+  if (message.type === 'mail-edit' && sender.url?.startsWith(chrome.runtime.getURL('view.html'))) {
+    const key = liveKey(message.id);
+    const task = message.dirty ? chrome.storage.session.set({[key]:{tabId:sender.tab.id,fileId:message.fileId}}) : chrome.storage.session.remove(key);
+    task.then(() => reply(true));
+    return true;
+  }
   if (message.type === 'open-url') {
     const sourceTab = message.tabId ? { id: message.tabId, title: message.tabTitle ?? '', url: message.tabUrl ?? '' } : null;
     void openUrl(message.url, '', sourceTab);
@@ -389,7 +417,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     return true;
   }
   if (message.type === 'finish-pending-attach') {
-    finishPending(message.pendingId, sender.tab?.id ?? null).then(() => reply({ ok: true }), (error) => reply({ ok: false, error: error.message }));
+    finishPending(message.pendingId, sender.tab?.id ?? null, message.attached).then(() => reply({ ok: true }), (error) => reply({ ok: false, error: error.message }));
     return true;
   }
   if (message.type === 'download-pending-files') {
@@ -417,7 +445,7 @@ chrome.tabs.onCreated.addListener((tab) => {
   void (async () => {
     await pruneExpiredPending();
     for (const pending of await allPending()) {
-      if ((pending.tabIds ?? []).includes(tab.openerTabId) && !(pending.tabIds ?? []).includes(tab.id)) {
+      if (!pending.replyKey && (pending.tabIds ?? []).includes(tab.openerTabId) && !(pending.tabIds ?? []).includes(tab.id)) {
         await putPending({ ...pending, tabIds: [...pending.tabIds, tab.id] });
       }
     }
@@ -432,7 +460,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     for (const pending of await allPending()) {
       if (!(pending.tabIds ?? []).includes(tabId) || !allowedOn(pending, tab.url)) continue;
       const result = await injectAttachScript(tabId, pending).catch(() => null);
-      if (result?.status === 'attached') await finishPending(pending.id, tabId);
+      if (result?.status === 'attached') await finishPending(pending.id, tabId,true);
       break;
     }
   })();
@@ -440,6 +468,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   void dropDocsOfTab(tabId);
+  void chrome.storage.session.get(null).then(data => chrome.storage.session.remove(Object.keys(data).filter(key => key.startsWith(liveKey('')) && data[key]?.tabId === tabId)));
   void (async () => {
     for (const pending of await allPending()) {
       if (!(pending.tabIds ?? []).includes(tabId)) continue;

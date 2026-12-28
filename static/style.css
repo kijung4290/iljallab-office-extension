@@ -113,7 +113,7 @@ dialog p { margin: 8px 0 0; color: var(--muted); white-space: pre-line; }
 .attach-notice { margin: 12px 0 0; padding: 9px 11px; border-radius: 10px; background: var(--sunken); font-size: 12.5px; line-height: 1.45; }
 .attach-notice[data-error='true'] { background: color-mix(in srgb, var(--pdf) 14%, transparent); color: var(--pdf); font-weight: 600; }
 
-.popup { display: grid; gap: 10px; width: 280px; padding: 14px; }
+.popup { display: grid; gap: 12px; width: 350px; padding: 16px; }
 .popup header { display: flex; align-items: center; gap: 8px; font-size: 15px; }
 .popup .button { width: 100%; }
 .popup section { margin-top: 4px; padding: 12px; border-radius: 14px; background: var(--paper); }
@@ -122,3 +122,29 @@ dialog p { margin: 8px 0 0; color: var(--muted); white-space: pre-line; }
 .popup input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .popup fieldset { display: flex; justify-content: space-between; margin: 10px 0 12px; padding: 0; border: 0; }
 .popup legend { padding: 0 0 6px; color: var(--muted); font-size: 13px; }
+.popup header small { margin-left:auto; font-variant-numeric:tabular-nums; color:var(--muted); }
+.popup nav { display:flex; gap:4px; }
+.popup footer { display:flex; gap:8px; }
+.popup #notice { padding: 9px 12px; border-radius: 10px; background: var(--paper); color: var(--hwp); font-size: 13px; font-weight: 600; box-shadow: 0 2px 5px var(--shadow); }
+.popup nav { border-radius:12px; background:var(--sunken); padding:4px; box-shadow:inset 1px 2px 4px var(--shade); }
+.popup nav button { flex:1; border:0; background:none; color:var(--muted); font:inherit; font-weight:600; padding:6px; border-radius:9px; cursor:pointer; }
+.popup nav [aria-pressed=true] { background:var(--paper); color:var(--ink); box-shadow:0 2px 4px var(--shadow); }
+.popup .switch { min-height:37px; gap:12px; }
+.popup [role=switch] { appearance:none; width:34px; height:20px; border-radius:16px; background:var(--muted); padding:3px; cursor:pointer; }
+.popup [role=switch]::before { display:block; content:''; background:white; width:14px; height:14px; border-radius:50%; }
+.popup [role=switch]:checked { background:var(--accent); }
+.popup [role=switch]:checked::before { margin-left:14px; }
+.popup fieldset { padding:8px 0; gap:5px; }
+.popup #providers { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.popup p,.team p { color:var(--muted); font-size:13px; line-height:1.7; white-space:pre-line; overflow-wrap:anywhere; }
+.popup .field { align-items:stretch; flex-direction:column; margin-bottom:10px; }
+.popup .field input,.popup select,.team input { width:100%; height:34px; padding:4px 8px; background:var(--sunken); border:1px solid var(--border); border-radius:8px; color:inherit; font:inherit; }
+.team main { width:min(500px,95%); margin:7vh auto; padding:28px; background:var(--paper); border-radius:20px; box-shadow:0 4px 12px var(--shadow); }
+.team header { display:flex; align-items:center; gap:8px; font-size:16px; font-weight:700; }
+.team h1 { font-size:23px; }
+.team input { margin:6px 0; }
+.team #connection { padding:14px 0; font-weight:650; }
+.team .button { margin: 0 6px 6px 0; }
+.strip #reply-mail:not([hidden]) + #attach-mail { background: none; color: inherit; box-shadow: none; }
+.strip #reply-mail:not([hidden]) + #attach-mail:hover { background: var(--border); filter: none; }
+.view:not(.preview) #edit-preview, .view.preview :is(#add,#attach-mail,#split,#reply-mail) { display:none; }

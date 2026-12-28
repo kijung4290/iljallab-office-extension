@@ -60,6 +60,8 @@ export async function startBrowser() {
     defaultViewport: { width: 1360, height: 860 }, args: ['--no-first-run', '--lang=ko'],
   });
   const worker = await (await browser.waitForTarget((target) => target.type() === 'service_worker' && target.url().endsWith('background.js'))).worker();
+  // 새 프로필에서는 서비스 워커 대상이 먼저 나타나고 내려받기 리스너는 뒤늦게 등록될 수 있습니다.
+  await until(() => worker.evaluate(() => chrome.downloads.onDeterminingFilename.hasListeners()), '확장프로그램 초기화');
   return { browser, downloads, worker, id: new URL(worker.url()).hostname, async close() { await browser.close(); await rm(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }).catch(() => {}); } };
 }
 

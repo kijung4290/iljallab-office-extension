@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8"><title>공용메일 연결 · 일잘랩오피스</title><link rel="stylesheet" href="style.css"><script type="module" src="team.js"></script></head>
+<body class="team">
+<main>
+  <header><img src="icons/48.png" alt="" width="32" height="32"> 일잘랩오피스</header>
+  <h1>답변 완료 기록 공유</h1>
+  <p>같은 공용메일에서 확인되는 답장 표시는 연결 없이도 보입니다. 웹메일에 표시가 남지 않는 경우에는 직원 모두가 같은 내부 공유 폴더를 선택하세요.</p>
+  <label for="account">공용메일 주소</label>
+  <input id="account" type="email" required autocomplete="off" placeholder="office@example.org">
+  <p>현재 로그인한 주소가 위 주소와 일치할 때만 공유합니다. <strong>답변 완료와 해제 기록</strong>에는 메일을 구분하는 코드와 처리 방식, 시각만 들어갑니다.</p>
+  <p>직원만 접근할 수 있는 내부 공유 드라이브의 전용 빈 폴더를 사용하세요. 개인 폴더를 고르면 다른 PC에서 보이지 않습니다.</p>
+  <div id="connection" role="status"></div>
+  <button id="connect" class="button primary">공유 폴더 선택</button>
+  <button id="grant" class="button" hidden>권한 다시 허용</button>
+  <button id="disconnect" class="button" hidden>이 PC 연결 해제</button>
+  <p>연결을 해제하거나 개인 기록을 지워도 공유 폴더의 기존 기록은 남습니다.</p>
+</main>
+</body></html>

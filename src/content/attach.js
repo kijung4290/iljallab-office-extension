@@ -294,13 +294,17 @@
     if (!job || job.attaching) return { attached: false };
     job.attaching = true;
     try {
-      const docs = collectDocuments();
-      const composeOpen = hasVisibleComposeUI(docs);
+      const scope = job.replyKey ? window.__iljallabReplyTarget?.(job.replyKey) : null;
+      if (job.replyKey && !scope) return { attached:false };
+      const docs = scope ? [scope] : collectDocuments();
+      const composeOpen = Boolean(scope) || hasVisibleComposeUI(docs);
+      const changed = () => activeJob !== job || (scope && window.__iljallabReplyTarget?.(job.replyKey) !== scope);
 
       const input = findBestFileInput(docs, job.filesMeta, composeOpen);
       if (input) {
         const files = await loadFiles(job);
-        if (activeJob !== job) return { attached: false };
+        if (changed() || !input.isConnected) return { attached: false };
+        if (scope) window.__iljallabReplyFiles?.(job.replyKey, input, files, job.filesMeta);
         finished.add(job.pendingId);
         await injectIntoInput(input, files);
         return { attached: true, via: 'file-input' };
@@ -310,7 +314,7 @@
         const dropTargets = findDropTargets(docs);
         if (dropTargets.length) {
           const files = await loadFiles(job);
-          if (activeJob !== job) return { attached: false };
+          if (changed()) return { attached: false };
           for (const target of dropTargets) {
             if (tryDropOnTarget(target, files)) { finished.add(job.pendingId); return { attached: true, via: 'drop' }; }
           }
@@ -318,7 +322,7 @@
       }
 
       // cross-origin iframe 내부도 확인합니다.
-      if (document.querySelector('iframe')) {
+      if (!job.replyKey && document.querySelector('iframe')) {
         const sub = await chrome.runtime.sendMessage({ type: 'attach-in-subframes', pendingId: job.pendingId }).catch(() => null);
         if (sub?.attached) finished.add(job.pendingId);
         if (sub?.attached) return { attached: true, via: sub.via || 'subframe' };
@@ -416,7 +420,7 @@
       </div>`;
     const chipEls = root.querySelectorAll('.chip');
     names.forEach((name, i) => { if (chipEls[i]) chipEls[i].textContent = name; });
-    root.querySelector('.msg').textContent = note || '답장이나 메일 쓰기 창을 열면 수정한 파일을 바로 첨부합니다.';
+    root.querySelector('.msg').textContent = note || (job.replyKey ? '원래 메일의 답장창을 확인하고 있습니다. 확인할 수 없으면 취소하고 직접 첨부하세요.' : '답장이나 메일 쓰기 창을 열면 수정한 파일을 바로 첨부합니다.');
     root.querySelector('.close').onclick = () => void cancelActiveJob();
     root.querySelector('[data-act="cancel"]').onclick = () => void cancelActiveJob();
     root.querySelector('[data-act="retry"]').onclick = async () => {
@@ -477,15 +481,15 @@
     activeJob = null;
   }
 
-  async function stopWatcherAndFinish(pendingId) {
+  async function stopWatcherAndFinish(pendingId, attached = false) {
     stopWatchers();
-    await chrome.runtime.sendMessage({ type: 'finish-pending-attach', pendingId }).catch(() => {});
+    await chrome.runtime.sendMessage({ type: 'finish-pending-attach', pendingId, attached }).catch(() => {});
   }
 
   async function completeActiveJob() {
     if (!activeJob) return;
     const { pendingId, filesMeta } = activeJob;
-    await stopWatcherAndFinish(pendingId);
+    await stopWatcherAndFinish(pendingId,true);
     showDoneBanner(filesMeta);
   }
 
@@ -543,6 +547,7 @@
       stopWatchers();
       const job = {
         pendingId: message.pendingId,
+        replyKey: message.replyKey,
         filesMeta: message.files ?? [],
         cachedFiles: null,
         observer: null,

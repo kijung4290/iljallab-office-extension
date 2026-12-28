@@ -1,6 +1,7 @@
 /** 수정한 문서를 골라 열려 있는 웹메일 탭에 바로 첨부하는 대화상자입니다. */
 import { MIME, extensionOf, safeName } from './formats.js';
 import { dropPending, getDoc, putPending } from './store.js';
+import { settings, patternedName } from './mail-settings.js';
 
 const QUICK_MAILS = [
   ['다음 메일', 'https://mail.daum.net/'],
@@ -32,7 +33,8 @@ function formatTabOption(tab) {
   return `${prefix}${title}`;
 }
 
-export async function openAttachDialog({ docs, active, preselectIds = null }) {
+export async function openAttachDialog({ docs, active, preselectIds = null, replyTo = null }) {
+  const options = await settings();
   const list = [...docs.values()];
   if (!list.length) return;
 
@@ -78,7 +80,7 @@ export async function openAttachDialog({ docs, active, preselectIds = null }) {
     const nameInput = Object.assign(document.createElement('input'), {
       type: 'text',
       className: 'attach-name',
-      value: doc.name,
+      value: patternedName(doc.name, options.attachPattern, options.organization),
       ariaLabel: `${doc.name} 첨부 파일 이름`,
     });
     nameInput.onclick = (event) => event.stopPropagation();
@@ -96,7 +98,7 @@ export async function openAttachDialog({ docs, active, preselectIds = null }) {
 
   const suffixWrap = document.createElement('label');
   suffixWrap.className = 'attach-option';
-  const suffixCheck = Object.assign(document.createElement('input'), { type: 'checkbox' });
+  const suffixCheck = Object.assign(document.createElement('input'), { type: 'checkbox', checked: options.attachPattern === 'modified' });
   suffixWrap.append(suffixCheck, Object.assign(document.createElement('span'), { textContent: "파일 이름 뒤에 '_수정' 붙이기" }));
   suffixCheck.onchange = () => {
     for (const { doc, nameInput } of rows) {
@@ -145,6 +147,13 @@ export async function openAttachDialog({ docs, active, preselectIds = null }) {
   actions.append(cancelBtn, submitBtn);
 
   dialog.append(heading, lead, filesHead, fileList, suffixWrap, tabHead, tabSelect, emptyBox, notice, actions);
+  if (replyTo) {
+    heading.textContent = '원래 메일에 답장하기';
+    lead.textContent = '같은 메일에서 연 문서만 표시합니다. 답장 내용을 확인한 뒤 직접 보내세요.';
+    notice.textContent = '원래 메일이 열려 있는지 확인하고 해당 답장창에 파일을 넣습니다.';
+    emptyText.textContent = '원래 메일 탭을 찾지 못했습니다. 메일을 다시 열고 붙임자료 옆 열기를 누르세요.';
+    quickLinks.hidden = true;
+  }
   document.body.append(dialog);
 
   let busy = false;
@@ -164,6 +173,7 @@ export async function openAttachDialog({ docs, active, preselectIds = null }) {
     const prevValue = tabSelect.value;
     const response = await chrome.runtime.sendMessage({ type: 'list-attach-tabs', sourceTabIds, sourceOrigins }).catch(() => null);
     availableTabs = response?.ok ? response.tabs : [];
+    if (replyTo) availableTabs = availableTabs.filter(tab => tab.id === replyTo.sourceTabId && tab.origin === replyTo.origin);
     tabSelect.innerHTML = '';
     // 메일로 보이는 탭이 없으면 엉뚱한 사이트에 올리지 않도록 직접 고르게 합니다.
     const hasMail = availableTabs.some((tab) => tab.score > 0);
@@ -231,11 +241,11 @@ export async function openAttachDialog({ docs, active, preselectIds = null }) {
         }
         const finalName = finalizeName(nameInput.value, doc.name);
         const mime = MIME[extensionOf(finalName)] ?? 'application/octet-stream';
-        prepared.push({ name: finalName, mime, bytes });
+        prepared.push({ name: finalName, mime, bytes, fileId:doc.fileId });
       }
 
       notice.textContent = '메일 탭으로 파일을 보내는 중입니다…';
-      pendingId = await putPending({ files: prepared, tabIds: [targetTabId] });
+      pendingId = await putPending({ files: prepared, tabIds: [targetTabId], replyKey:replyTo?.mailKey });
       const result = await chrome.runtime.sendMessage({ type: 'start-mail-attach', pendingId, tabId: targetTabId });
       if (!result?.ok) throw new Error(result?.error || '메일 탭에 첨부하지 못했습니다.');
 

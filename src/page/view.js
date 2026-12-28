@@ -7,6 +7,7 @@ import { dropDoc, getDoc, putDoc } from './store.js';
 const $ = (query) => document.querySelector(query);
 const [strip, panes, divider, zones] = ['.tabs', '.panes', '.divider', '.drop-zones'].map($);
 const params = new URLSearchParams(location.search);
+let preview = params.has('preview');
 const GAP = 6;
 
 /** id → { id, name, editor, dirty, tab, frame } */
@@ -70,6 +71,9 @@ function render() {
   const current = docs.get(active);
   document.title = current ? `${current.dirty ? '● ' : ''}${current.name}` : '일잘랩오피스';
   const query = new URLSearchParams([...docs.keys()].map((id) => ['doc', id]));
+  if (preview) query.set('preview','1');
+  document.body.classList.toggle('preview',preview);
+  $('#reply-mail').hidden = !current?.mailKey;
   history.replaceState(null, '', docs.size ? `?${query}` : location.pathname);
   sessionStorage.setItem('layout', JSON.stringify({ active, pair }));
 }
@@ -133,6 +137,8 @@ async function addDoc(id, show = true) {
     modified: false,
     origin: stored.origin ?? '',
     sourceTabId: stored.sourceTabId ?? null,
+    mailKey: stored.mailKey,
+    fileId: stored.fileId,
     tab,
     frame: null,
   });
@@ -153,6 +159,7 @@ async function closeDoc(id) {
   doc.frame?.remove();
   doc.tab.remove();
   docs.delete(id);
+  if (doc.fileId) void editStatus(doc,false);
   params.delete('message');
   await dropDoc(id);
   if (active === id) active = next;
@@ -193,12 +200,16 @@ async function openDropped(transfer) {
   await openFiles(files.filter(Boolean));
 }
 
+function editStatus(doc, dirty) {
+  return chrome.runtime.sendMessage({type:'mail-edit',id:doc.id,fileId:doc.fileId,dirty}).catch(() => {});
+}
 /** doc.html이 부르는 함수입니다. */
 window.workspace = {
   openFiles, pickFiles, openDropped,
   update(id, change) {
     const doc = docs.get(id);
     if (!doc) return;
+    if (doc.fileId && doc.dirty !== change.dirty) void editStatus(doc,change.dirty);
     Object.assign(doc, change);
     render(); // 막 열린 iframe에 나누기 표시도 붙입니다.
   },
@@ -235,6 +246,12 @@ addEventListener('keydown', (event) => { if (event.key === 'Escape') closeMenu()
 
 $('#add').onclick = async () => openFiles(await pickFiles());
 $('#attach-mail').onclick = () => void openAttachDialog({ docs, active });
+$('#reply-mail').onclick = () => {
+  const base = docs.get(active);
+  const sameMail = new Map([...docs].filter(([,doc]) => doc.mailKey === base.mailKey));
+  void openAttachDialog({docs:sameMail, active, replyTo:base});
+};
+$('#edit-preview').onclick = () => { preview = false; render(); };
 $('#split').onclick = () => {
   if (paired(active)) { pair = null; render(); return; }
   const box = $('#split').getBoundingClientRect();
@@ -272,7 +289,24 @@ addEventListener('drop', (event) => { event.preventDefault(); if (dragged === nu
 addEventListener('beforeunload', (event) => { if ([...docs.values()].some((doc) => doc.dirty)) event.preventDefault(); });
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  if (sender.id !== chrome.runtime.id || message.type !== 'add-doc' || message.tabId !== tabId) return undefined;
+  if (sender.id !== chrome.runtime.id || message.tabId !== tabId || preview) return undefined;
+  if (message.type === 'mail-docs') {
+    reply(Object.fromEntries([...docs.values()].filter(d => d.fileId).map(d => [d.fileId,d.id])));
+    return undefined;
+  }
+  if (message.type === 'mail-show') {
+    (async () => {
+      for (const id of message.ids) {
+        if (!docs.has(id) && !await addDoc(id,false)) return false;
+        docs.get(id).sourceTabId = message.sourceTabId;
+      }
+      activate(message.ids[0]);
+      if (message.split) setPair(...message.ids);
+      return true;
+    })().then(reply,() => reply(false));
+    return true;
+  }
+  if (message.type !== 'add-doc') return undefined;
   addDoc(message.id).then(reply, () => reply(false));
   return true;
 });
@@ -285,6 +319,8 @@ async function boot() {
   const saved = JSON.parse(sessionStorage.getItem('layout') ?? 'null');
   if (saved?.pair && docs.has(saved.pair.a) && docs.has(saved.pair.b)) pair = saved.pair;
   active = docs.has(saved?.active) ? saved.active : docs.keys().next().value ?? null;
+  if (params.has('pair') && ids.length === 2) setPair(...ids);
+  for (const doc of docs.values()) if (doc.fileId) void editStatus(doc,false);
   render();
 }
 void boot();

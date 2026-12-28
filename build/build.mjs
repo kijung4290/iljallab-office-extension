@@ -161,11 +161,11 @@ const [lists] = await Promise.all([
   Promise.all(Object.entries(editors).map(([name, options]) => buildEditor(name, options))),
   build({
     ...common, format: 'esm', outdir: dist,
-    entryPoints: { background: join(project, 'src/background/index.js'), popup: join(project, 'src/popup/popup.js'), view: join(project, 'src/page/view.js'), doc: join(project, 'src/page/doc.js') },
+    entryPoints: { background: join(project, 'src/background/index.js'), popup: join(project, 'src/popup/popup.js'), view: join(project, 'src/page/view.js'), doc: join(project, 'src/page/doc.js'), team: join(project,'src/page/team-options.js') },
   }),
   build({
-    ...common, format: 'iife', outfile: join(dist, 'attach.js'),
-    entryPoints: [join(project, 'src/content/attach.js')],
+    ...common, format: 'iife', outdir: dist,
+    entryPoints: ['attach','mail'].map(name => join(project,'src/content',name+'.js')),
   }),
   cp(join(project, 'engine', 'xlsx-engine.wasm'), join(dist, 'xlsx-engine.wasm')),
   cp(join(resources, 'ui-fonts', 'PretendardVariable.woff2'), join(dist, 'fonts', 'PretendardVariable.woff2')),
