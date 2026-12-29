@@ -1,4 +1,4 @@
-import { providerOf, DEFAULTS, digest, entryKey, fileKey, HISTORY } from '../page/mail-settings.js';
+import { providerOf, DEFAULTS, digest, entryKey, fileKey, HISTORY, sharedAccountsOf } from '../page/mail-settings.js';
 import { extensionOf, EXTENSIONS } from '../page/formats.js';
 import { accountEmail, attachments, identify, mailRoots, messageID, replyEvidence, all, confirmAddress, clearAddress } from './mail-dom.js';
 import { drawMail } from './mail-ui.js';
@@ -13,6 +13,7 @@ const statuses = {opened:'열어봄',saved:'저장 완료',attached:'첨부함',
 let options, reads = [], timer, busy = false, again = false, account, lastPage, cache;
 let warning = '';
 const enabled = () => options?.providers.includes(provider);
+const isShared = acc => Boolean(acc) && sharedAccountsOf(options).includes(acc);
 const send = message => chrome.runtime.sendMessage(message);
 const tracker = watchReply({getReads:() => reads,enabled,schedule,save:mark});
 
@@ -26,7 +27,7 @@ async function mark(info,kind,at = Date.now(),confirmed = []) {
       (kind !== 'sent' && (!info.root.isConnected || info.id !== messageID(info.root)))) return;
   const key = entryKey(info.key);
   const value = {kind:kind==='clearTeam'?'clear':kind,at};
-  const shared = info.account === options.sharedAccount && ['manual','sent','clearTeam'].includes(kind);
+  const shared = isShared(info.account) && ['manual','sent','clearTeam'].includes(kind);
   if (kind === 'clearTeam' && !confirm('직원들이 함께 보는 이 메일의 완료 기록을 해제할까요?')) return;
   warning = '';
   if (shared) {
@@ -43,18 +44,18 @@ async function mark(info,kind,at = Date.now(),confirmed = []) {
   schedule();
 }
 async function sharedRecords(infos) {
-  if (!options.replies || account !== options.sharedAccount || !account) return {};
+  if (!options.replies || !isShared(account)) return {};
   const keys = [...new Set(infos.map(info => info.key).filter(Boolean))].slice(0,100);
   if (!keys.length) return {};
   const signature = keys.join(',');
-  if (cache?.signature === signature && Date.now() - cache.at < 10000) return cache.records;
+  if (cache?.account === account && cache?.signature === signature && Date.now() - cache.at < 10000) return cache.records;
   const reply = await send({type:'mail-team',account,keys}).catch(() => null);
   if (!reply?.ok) {
     warning = reply?.error || '공유 폴더에 연결할 수 없습니다.';
     return {};
   }
   if (!warning.startsWith('공유 폴더 쓰기')) warning = '';
-  cache = {signature,at:Date.now(),records:reply.records};
+  cache = {account,signature,at:Date.now(),records:reply.records};
   return reply.records;
 }
 
@@ -102,7 +103,7 @@ function draw(info,local,team,editing) {
   const selected = ['skip','required'].includes(mine?.kind)?mine.kind:'';
   const kinds = list && options.mailButtons && options.fileHistory ? local[entryKey(key)+'.kinds'] || [] : [];
   const state = {record,evidence,selected,at:record?.at,local:latest===mine,team:!!shared && latest===shared,
-    working:tracker.status(info),connected:account && account===options.sharedAccount,warning:'',kinds};
+    working:tracker.status(info),connected:isShared(account),warning:'',kinds};
   if (list && options.mailButtons) {
     const hints = all(root,'[title],[data-filename],[aria-label]').map(el => el.dataset.filename||el.title||el.ariaLabel).join(' ');
     state.kinds = [...new Set([...kinds,...EXTENSIONS.filter(ext=>new RegExp('\\.'+ext+'\\b','i').test(hints))])].filter(ext => options.formats.includes(ext)).map(ext=>ext.toUpperCase());
@@ -124,7 +125,7 @@ function draw(info,local,team,editing) {
       zips.every((zip,i)=>zip.anchor===previous.zips?.[i]?.anchor && zip.trigger===previous.zips?.[i]?.trigger)) return;
   dispose(root);
   const nodes = drawMail(info,options,state,{checked,open:(items,mode)=>openFiles(info,items,mode),mark:kind=>mark(info,kind),
-    confirm:async()=>{await confirmAddress(options.sharedAccount);schedule();}});
+    confirm:async()=>{await confirmAddress(sharedAccountsOf(options));schedule();}});
   rendered.set(root,{signature,heading:info.heading,files,zips,nodes});
 }
 
@@ -132,7 +133,7 @@ async function scan() {
   if (busy) { again=true; return; }
   busy=true;
   try {
-    options ??= await chrome.storage.local.get({...DEFAULTS, sharedAccount:'', zipMailButton:true});
+    options ??= await chrome.storage.local.get({...DEFAULTS, sharedAccount:'', sharedAccounts:[], zipMailButton:true});
     if (!enabled()) {
       for (const root of rendered.keys()) dispose(root);
       reads=[];
@@ -197,7 +198,7 @@ async function scan() {
 chrome.storage.onChanged.addListener((changes,area) => {
   if (area !== 'local') return;
   if (Object.keys(changes).some(key=>!key.startsWith(HISTORY))) {
-    if (changes.sharedAccount) clearAddress();
+    if (changes.sharedAccount || changes.sharedAccounts) clearAddress();
     options=null;
     cache=null;
     tracker.reset();
@@ -211,5 +212,5 @@ const observer = new MutationObserver(records => {
 observer.observe(document.documentElement,{childList:true,subtree:true,characterData:true,attributes:true,
   attributeFilter:['data-replied','data-answered','data-mail-id','data-message-id','data-account-email','title','aria-label','class','hidden','href']});
 for (const change of ['hashchange','popstate','pageshow','focus']) addEventListener(change,()=>{cache=null;schedule();});
-setInterval(()=>{if(!document.hidden && enabled() && account && options.sharedAccount===account) schedule();},12000);
+setInterval(()=>{if(!document.hidden && enabled() && isShared(account)) schedule();},12000);
 schedule();

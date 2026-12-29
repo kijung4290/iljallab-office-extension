@@ -39,6 +39,11 @@ export async function digest(value) {
   return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
 }
 export const validKey = key => typeof key === 'string' && /^[a-f0-9]{64}$/.test(key);
+export function sharedAccountsOf(data) {
+  const list = Array.isArray(data?.sharedAccounts) ? data.sharedAccounts.filter(validKey) : [];
+  if (list.length) return [...new Set(list)];
+  return validKey(data?.sharedAccount) ? [data.sharedAccount] : [];
+}
 export const HISTORY = 'mail.v1.';
 export const entryKey = key => HISTORY + key;
 export const fileKey = key => HISTORY + 'file.' + key;

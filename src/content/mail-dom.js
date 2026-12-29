@@ -24,11 +24,12 @@ const ROW = '[data-attachment], [data-attachment-id], [download_url], .aQy, li, 
 const NAME = '[download], [data-filename], [data-file-name], [download_url], .aV3, .file_name, .filename, .name_file, .txt_name, .tit_file, .link_file, [title], [aria-label], a, button, [role="button"], span, strong';
 const sentFlag = /^(답장함|답장했음|답장한 메일|답장 완료|답장한 메일입니다|답장을 보낸 메일입니다|회신함|회신 완료|회신한 메일|회신한 메일입니다|replied|answered|you replied to this message)[.!]?$/i;
 let confirmed = '';
-export async function confirmAddress(account) {
-  const value = prompt('이 탭에 로그인한 공용메일 주소를 입력하세요. 연결한 주소와 일치할 때만 이 탭에서 공유합니다. 비밀번호는 입력하지 마세요.')?.trim().toLowerCase();
+export async function confirmAddress(accounts) {
+  const list = Array.isArray(accounts) ? accounts : (accounts ? [accounts] : []);
+  const value = prompt('이 탭에 로그인한 공용메일 주소를 입력하세요. 등록한 공용메일 주소 중 하나와 일치할 때만 이 탭에서 공유합니다. 비밀번호는 입력하지 마세요.')?.trim().toLowerCase();
   if (!value) return;
-  if (!value.includes('@') || await digest(value) !== account) {
-    alert('공유 폴더를 연결할 때 설정한 메일 주소와 일치하지 않습니다.');
+  if (!value.includes('@') || !list.includes(await digest(value))) {
+    alert('공유 폴더에 등록한 공용메일 주소와 일치하지 않습니다.');
     return;
   }
   confirmed = value;

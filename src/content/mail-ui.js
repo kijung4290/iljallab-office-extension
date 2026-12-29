@@ -1,3 +1,5 @@
+import { sharedAccountsOf } from '../page/mail-settings.js';
+
 const css = `
 :host{all:initial;display:inline-block;vertical-align:middle;max-width:100%;--blue:#205db4;--text:#243854;--mute:#58687e;--paper:#f7f9fc;--line:#d9e3f0;--green:#11644a;--mint:#e2f5ed;--shade:#15356019;font:13px/1.45 system-ui,'Malgun Gothic',sans-serif;color:var(--text);letter-spacing:-.2px}
 :host([data-office=bar]){display:block;margin:8px 0 10px;clear:both}
@@ -95,7 +97,7 @@ export function drawMail(info,options,state,actions) {
     box.append(select);
   }
   if (state.warning) box.append(part('small',state.warning));
-  if (options.replies && options.sharedAccount && !info.account && info.id) box.append(button('공용 주소 확인',actions.confirm));
+  if (options.replies && sharedAccountsOf(options).length && !info.account && info.id) box.append(button('공용 주소 확인',actions.confirm));
   const controls = part('span','','tools');
   box.append(controls);
   const note = part('span','','error');

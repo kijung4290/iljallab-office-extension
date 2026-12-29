@@ -19,10 +19,33 @@ async function connection(value) {
   } finally { db.close(); }
 }
 
-export const getTeam = () => connection();
+export function normalizeTeam(raw) {
+  if (!raw?.dir) return null;
+  const items = Array.isArray(raw.accounts)
+    ? raw.accounts
+    : raw.account ? [{ hash: raw.account, email: '' }] : [];
+  const accounts = [];
+  const seen = new Set();
+  for (const item of items) {
+    const hash = typeof item === 'string' ? item : item?.hash;
+    if (!validKey(hash) || seen.has(hash)) continue;
+    seen.add(hash);
+    const email = typeof item === 'object' && typeof item.email === 'string' ? item.email.trim().toLowerCase() : '';
+    accounts.push({ hash, email });
+  }
+  return { dir: raw.dir, accounts };
+}
+
+export const getTeam = async () => normalizeTeam(await connection());
 export async function setTeam(value) {
-  await connection(value);
-  await chrome.storage.local.set({ sharedAccount: value?.account || '', teamRevision: Date.now() });
+  const normalized = normalizeTeam(value);
+  await connection(normalized);
+  const hashes = normalized ? normalized.accounts.map(item => item.hash) : [];
+  await chrome.storage.local.set({
+    sharedAccounts: hashes,
+    sharedAccount: hashes[0] || '',
+    teamRevision: Date.now(),
+  });
 }
 
 export function normalizeStatus(data) {
@@ -58,7 +81,7 @@ export async function exchange({ account, keys, value }) {
   if (!validKey(account) || !Array.isArray(keys) || keys.length > 100 || keys.some(k => !validKey(k)) ||
       (value && keys.length !== 1)) throw new Error('공유할 메일을 확인할 수 없습니다.');
   const team = await getTeam();
-  if (!team || account !== team.account) throw new Error('연결된 공용메일이 아닙니다.');
+  if (!team || !team.accounts.some(item => item.hash === account)) throw new Error('연결된 공용메일이 아닙니다.');
   if (await team.dir.queryPermission({ mode: 'readwrite' }) !== 'granted') throw new Error('공유 폴더 권한을 다시 허용하세요.');
   const result = {};
   for (let i = 0; i < keys.length; i += 8) {

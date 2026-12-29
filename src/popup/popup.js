@@ -1,10 +1,10 @@
 import { EXTENSIONS, isSupported } from '../page/formats.js';
-import { DEFAULTS, HISTORY, PROVIDERS, patternedName, settings } from '../page/mail-settings.js';
+import { DEFAULTS, HISTORY, PROVIDERS, patternedName, settings, sharedAccountsOf } from '../page/mail-settings.js';
 import { ZIP_DEFAULTS } from '../zip/settings.js';
 import { initZipTab } from './zip-tab.js';
 
 const $ = (id) => document.getElementById(id);
-const prefs = await chrome.storage.local.get({ ...DEFAULTS, ...ZIP_DEFAULTS });
+const prefs = await chrome.storage.local.get({ ...DEFAULTS, ...ZIP_DEFAULTS, sharedAccount: '', sharedAccounts: [] });
 const notice = $('notice');
 
 function updateExample() {
@@ -59,6 +59,8 @@ for (const control of document.querySelectorAll('select')) {
 $('organization').value = prefs.organization;
 $('organization').oninput = (event) => save('organization', event.target.value);
 updateExample();
+const sharedCount = sharedAccountsOf(prefs).length;
+if (sharedCount) $('team').textContent = `공유 폴더 설정 (공용메일 ${sharedCount}개)`;
 $('team').onclick = () => chrome.tabs.create({ url: chrome.runtime.getURL('team.html') });
 $('erase').onclick = async () => {
   if (!confirm('이 프로필의 열람·저장·답변 기록과 ZIP 기록을 지울까요? 공유 폴더와 실제 메일은 유지됩니다.')) return;

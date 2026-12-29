@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { shot, sleep, startBrowser, until } from './helpers/browser.mjs';
 import { makePdf } from './helpers/documents.mjs';
-import { digest, patternedName, providerOf } from '../src/page/mail-settings.js';
-import { normalizeStatus } from '../src/page/team.js';
+import { digest, patternedName, providerOf, sharedAccountsOf } from '../src/page/mail-settings.js';
+import { normalizeStatus, normalizeTeam } from '../src/page/team.js';
 import { allowedFile } from '../src/background/mail.js';
 
 let a,b;
@@ -87,6 +87,16 @@ test('파일명 중복과 외부 첨부 주소, 잘못된 공유 상태를 거�
   assert.equal(allowedFile('https://attach.mail.daum.net/download','https://mail.daum.net/'),true);
   assert.equal(normalizeStatus({kind:'manual',at:-1}),null);
   assert.equal(normalizeStatus({kind:'skip',at:Date.now()}),null);
+  const hashA = await digest('office@example.org');
+  const hashB = await digest('team2@example.org');
+  const fakeDir = { name: 'Iljallab-Replies' };
+  assert.deepEqual(normalizeTeam({ dir: fakeDir, account: hashA }), { dir: fakeDir, accounts: [{ hash: hashA, email: '' }] });
+  assert.deepEqual(
+    normalizeTeam({ dir: fakeDir, accounts: [{ hash: hashA, email: ' Office@Example.org ' }, { hash: hashA, email: 'dup' }, { hash: 'invalid', email: 'x@y.z' }, hashB] }),
+    { dir: fakeDir, accounts: [{ hash: hashA, email: 'office@example.org' }, { hash: hashB, email: '' }] }
+  );
+  assert.deepEqual(sharedAccountsOf({ sharedAccount: hashA }), [hashA]);
+  assert.deepEqual(sharedAccountsOf({ sharedAccount: hashA, sharedAccounts: [hashA, hashB, 'bad'] }), [hashA, hashB]);
 });
 
 test('같은 공용 원문은 두 크롬에서 완료로 보이고, 제목이 같은 새 메일과 본문 속 표시는 제외합니다',async()=>{
@@ -297,4 +307,101 @@ test('다음 메일의 /top/INBOX 경로와 ico_reply·screen_out 구조를 정�
   }));
   assert.deepEqual(readCheck, { hasSelect: true, barAfterSubject: true, doneFromButton: false, fileButtons: 1, fileLabel: '(서식 1)현황보고서.hwpx 일잘랩 열기' });
   await page.close();
+});
+
+test('하나의 공유 폴더에 여러 공용메일 주소를 등록·삭제하고 계정별로 분리 공유합니다', async () => {
+  await Promise.all([a, b].map(c => c.worker.evaluate(() => chrome.storage.local.clear())));
+  const second = 'team2@example.org';
+  const third = 'team3@example.org';
+  const openTeam = async chrome => {
+    const page = await chrome.browser.newPage();
+    await page.goto('chrome-extension://' + chrome.id + '/team.html');
+    await page.evaluate(() => { window.showDirectoryPicker = async () => navigator.storage.getDirectory(); });
+    if (await page.evaluate(() => !document.querySelector('#disconnect').hidden)) {
+      await page.click('#disconnect');
+      await until(() => page.evaluate(() => document.querySelector('#connection').textContent.includes('연결 안 됨')), '기존 연결 초기화');
+    }
+    await page.type('#account', `${account}, ${second}`);
+    await page.click('#add-account');
+    await until(() => page.evaluate(() => document.querySelectorAll('.team-account-item').length === 2), '2개 추가');
+    await page.click('#connect');
+    await until(() => page.evaluate(() => document.querySelector('#connection').textContent.includes('연결됨 (공용메일 2개)')), '2개 연결');
+    return page;
+  };
+  const [teamA, teamB] = await Promise.all([openTeam(a), openTeam(b)]);
+
+  // 연결된 상태에서 폴더 재선택 없이 3번째 주소 즉시 추가 및 삭제 검증
+  await teamA.type('#account', third);
+  await teamA.click('#add-account');
+  await until(() => teamA.evaluate(() => document.querySelector('#connection').textContent.includes('공용메일 3개')), '3번째 주소 즉시 추가');
+  await teamA.evaluate(email => {
+    const item = [...document.querySelectorAll('.team-account-item')].find(li => li.textContent.includes(email));
+    item.querySelector('button').click();
+  }, third);
+  await until(() => teamA.evaluate(() => document.querySelector('#connection').textContent.includes('공용메일 2개')), '3번째 주소 삭제');
+
+  // 브라우저 A: office@example.org는 multi-01 완료, team2@example.org는 multi-02 완료
+  const mailA = await mail(a);
+  await mailA.evaluate(() => { document.querySelector('main').dataset.mailId = 'multi-01'; });
+  await until(async () => /공유 폴더 연결됨/.test(await bar(mailA)), '첫 번째 공용메일 연결');
+  const markManual = async page => {
+    const select = await page.evaluateHandle(() => document.querySelector('[data-office=bar]').shadowRoot.querySelector('select'));
+    await select.focus();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+  };
+  await markManual(mailA);
+  await until(async () => /답변 완료/.test(await bar(mailA)), '첫 번째 공용메일 완료');
+
+  await mailA.evaluate(email => {
+    document.querySelector('header').dataset.accountEmail = email;
+    document.querySelector('main').dataset.mailId = 'multi-02';
+  }, second);
+  await until(async () => /공유 폴더 연결됨/.test(await bar(mailA)), '두 번째 공용메일 연결');
+  await markManual(mailA);
+  await until(async () => /답변 완료/.test(await bar(mailA)), '두 번째 공용메일 완료');
+
+  // chrome.storage.local에는 평문 이메일 주소가 저장되지 않음
+  assert.doesNotMatch(JSON.stringify(await storage(a)), /office@|team2@|team3@/);
+
+  // 두 계정의 해시 기록 파일을 브라우저 B의 가상 공유 폴더로 복사
+  const key1 = await digest(['daum', await digest(account), 'multi-01']);
+  const key2 = await digest(['daum', await digest(second), 'multi-02']);
+  for (const name of ['reply-' + key1 + '.json', 'reply-' + key2 + '.json']) {
+    const body = await teamA.evaluate(async fileName => {
+      const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('Iljallab-Replies');
+      return (await (await dir.getFileHandle(fileName)).getFile()).text();
+    }, name);
+    await teamB.evaluate(async (fileName, text) => {
+      const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('Iljallab-Replies');
+      const writer = await (await dir.getFileHandle(fileName, { create: true })).createWritable();
+      await writer.write(text);
+      await writer.close();
+    }, name, body);
+  }
+
+  // 브라우저 B 검증: 계정별 격리 및 다중 공용메일 공유 확인
+  const mailB = await mail(b);
+  await mailB.evaluate(() => { document.querySelector('main').dataset.mailId = 'multi-01'; });
+  await until(async () => /공유 기록/.test(await bar(mailB)), '브라우저 B 첫 번째 공용메일 공유');
+
+  // 같은 메일 번호(multi-01)라도 두 번째 공용메일에서는 완료로 섞이지 않음
+  await mailB.evaluate(email => {
+    document.querySelector('header').dataset.accountEmail = email;
+  }, second);
+  await until(async () => /공유 폴더 연결됨/.test(await bar(mailB)) && !/답변 완료/.test(await bar(mailB)), '같은 메일 번호 계정 격리');
+
+  // 두 번째 공용메일의 multi-02는 공유 기록으로 완료 표시
+  await mailB.evaluate(() => {
+    document.querySelector('main').dataset.mailId = 'multi-02';
+  });
+  await until(async () => /공유 기록/.test(await bar(mailB)), '브라우저 B 두 번째 공용메일 공유');
+
+  // 미등록 계정은 공유 폴더 미연결
+  await mailB.evaluate(() => {
+    document.querySelector('header').dataset.accountEmail = 'other@example.org';
+  });
+  await until(async () => !/답변 완료|공유 폴더 연결됨/.test(await bar(mailB)), '미등록 계정 분리');
+
+  await Promise.all([mailA, mailB, teamA, teamB].map(p => p.close()));
 });
