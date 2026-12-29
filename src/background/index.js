@@ -2,6 +2,7 @@ import { allPending, clearDocs, clearPending, dropDocsOfTab, dropPending, getPen
 import { extensionOf, isSupported, matchesFormat, nameFromResponse, safeName } from '../page/formats.js';
 
 import { settings, fileKey, liveKey } from '../page/mail-settings.js';
+import { getLang, pick } from '../page/i18n.js';
 import { handleMail, consumeRequest } from './mail.js';
 import { initZipBackground, openZipDocsFromBytes } from './zip.js';
 const PENDING_TTL = 15 * 60 * 1000;
@@ -439,8 +440,18 @@ async function finishPending(pendingId, excludeTabId = null, attached = false) {
   }
 }
 
-chrome.runtime.onInstalled.addListener(() => {
-  chrome.contextMenus.create({ id: 'open-link', title: '일잘랩오피스로 열기', contexts: ['link'] });
+async function syncContextMenu() {
+  const lang = await getLang();
+  const title = pick(lang, '일잘랩오피스로 열기', 'Open with Iljallab Office');
+  chrome.contextMenus.update('open-link', { title }, () => {
+    if (chrome.runtime.lastError) {
+      chrome.contextMenus.create({ id: 'open-link', title, contexts: ['link'] }, () => void chrome.runtime.lastError);
+    }
+  });
+}
+chrome.runtime.onInstalled.addListener(() => { void syncContextMenu(); });
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.language) void syncContextMenu();
 });
 chrome.contextMenus.onClicked.addListener((info, tab) => { if (info.menuItemId === 'open-link') void openUrl(info.linkUrl, '', tab); });
 chrome.runtime.onMessage.addListener((message, sender, reply) => {

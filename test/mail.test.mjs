@@ -405,3 +405,30 @@ test('하나의 공유 폴더에 여러 공용메일 주소를 등록·삭제하
 
   await Promise.all([mailA, mailB, teamA, teamB].map(p => p.close()));
 });
+
+test('한글·영어 언어 설정 전환 시 팝업·공용메일 설정·메일 화면이 즉시 바뀝니다', async () => {
+  await a.worker.evaluate(() => chrome.storage.local.set({ language: 'en' }));
+  const popup = await a.browser.newPage();
+  await popup.goto('chrome-extension://' + a.id + '/popup.html');
+  await until(() => popup.evaluate(() => document.querySelector('#brand-title')?.textContent === 'Iljallab Office'), '팝업 영어');
+  assert.equal(await popup.$eval('#nav-zip', el => el.textContent), 'Unzip');
+  assert.equal(await popup.$eval('#lang-toggle', el => el.textContent), '한글');
+
+  const team = await a.browser.newPage();
+  await team.goto('chrome-extension://' + a.id + '/team.html');
+  await until(() => team.evaluate(() => document.querySelector('#team-title')?.textContent === 'Share Reply Status Across Team'), '공용메일 설정 영어');
+
+  const page = await mail(a);
+  await until(async () => /Iljallab Office/.test(await bar(page)), '메일 바 영어');
+  const openBtnText = await page.evaluate(() => document.querySelector('[data-office="file"]')?.shadowRoot?.querySelector('button')?.textContent);
+  assert.equal(openBtnText, 'Open in Iljallab');
+
+  // 다시 한국어로 전환
+  await popup.bringToFront();
+  await popup.click('#lang-toggle');
+  await until(() => popup.evaluate(() => document.querySelector('#brand-title')?.textContent === '일잘랩오피스'), '팝업 한국어 복구');
+  await until(async () => /일잘랩오피스/.test(await bar(page)), '메일 바 한국어 복구');
+
+  await a.worker.evaluate(() => chrome.storage.local.set({ language: 'auto' }));
+  await Promise.all([popup, team, page].map(p => p.close()));
+});

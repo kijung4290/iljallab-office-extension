@@ -4,12 +4,28 @@ import { openAttachDialog } from './attach-dialog.js';
 import { EDITOR_OF, EXTENSIONS, extensionOf, isSupported, safeName } from './formats.js';
 import { dropDoc, getDoc, putDoc } from './store.js';
 import { extractOfficeDocs, WrongPassword, ZipError } from '../zip/zip.js';
+import { applyDocumentLang, getLang, pick, resolveLang } from './i18n.js';
 
 const $ = (query) => document.querySelector(query);
 const [strip, panes, divider, zones] = ['.tabs', '.panes', '.divider', '.drop-zones'].map($);
 const params = new URLSearchParams(location.search);
 let preview = params.has('preview');
 const GAP = 6;
+let lang = 'ko';
+const t = (ko, en) => pick(lang, ko, en);
+
+function applyStaticTexts() {
+  applyDocumentLang(lang);
+  strip.ariaLabel = t('연 문서', 'Open documents');
+  $('#add').title = t('문서를 탭으로 추가', 'Add document tab');
+  $('#add').ariaLabel = t('문서를 탭으로 추가', 'Add document tab');
+  $('#edit-preview').textContent = t('편집 도구 열기', 'Open editor');
+  $('#reply-mail').textContent = t('원래 메일에 답장', 'Reply to original mail');
+  $('#attach-mail').textContent = t('메일에 첨부', 'Attach to mail');
+  divider.ariaLabel = t('두 문서의 너비 조절', 'Resize split panes');
+  zones.querySelector('[data-direction="side"]').textContent = t('오른쪽에 나란히', 'Split right');
+  zones.querySelector('[data-direction="stack"]').textContent = t('아래에 나란히', 'Split below');
+}
 
 /** id → { id, name, editor, dirty, tab, frame } */
 const docs = new Map();
@@ -68,9 +84,9 @@ function render() {
   if (startFrame) place(startFrame, true);
   $('.strip').hidden = !docs.size;
   document.body.style.gridTemplateRows = docs.size ? '' : '1fr';
-  $('#split').textContent = split ? '나누기 풀기' : '한 화면에서 보기';
+  $('#split').textContent = split ? t('나누기 풀기', 'Exit split view') : t('한 화면에서 보기', 'Split view');
   const current = docs.get(active);
-  document.title = current ? `${current.dirty ? '● ' : ''}${current.name}` : '일잘랩오피스';
+  document.title = current ? `${current.dirty ? '● ' : ''}${current.name}` : t('일잘랩오피스', 'Iljallab Office');
   const query = new URLSearchParams([...docs.keys()].map((id) => ['doc', id]));
   if (preview) query.set('preview','1');
   document.body.classList.toggle('preview',preview);
@@ -151,7 +167,7 @@ async function closeDoc(id) {
   if (!doc) return;
   if (doc.dirty) {
     activate(id);
-    if (await ask({ message: `'${doc.name}'에 저장하지 않은 내용이 있습니다.`, buttons: ['계속 고치기', '저장하지 않고 닫기'], cancelId: 0 }) !== 1) return;
+    if (await ask({ message: t(`'${doc.name}'에 저장하지 않은 내용이 있습니다.`, `'${doc.name}' has unsaved changes.`), buttons: [t('계속 고치기', 'Keep editing'), t('저장하지 않고 닫기', 'Close without saving')], cancelId: 0 }) !== 1) return;
   }
   const order = [...docs.keys()];
   const partner = paired(id) ? (pair.a === id ? pair.b : pair.a) : null;
@@ -171,7 +187,7 @@ async function openFiles(files, beside = null) {
   const supported = files.filter((file) => isSupported(file.name));
   const zips = files.filter((file) => extensionOf(file.name) === 'zip');
   if (files.length && !supported.length && !zips.length) {
-    await ask({ message: 'PDF, HWP, HWPX, XLSX 또는 ZIP 파일만 열 수 있습니다.', buttons: ['확인'] });
+    await ask({ message: t('PDF, HWP, HWPX, XLSX 또는 ZIP 파일만 열 수 있습니다.', 'Only PDF, HWP, HWPX, XLSX, or ZIP files are supported.'), buttons: [t('확인', 'OK')] });
   }
   const added = [];
   for (const file of supported) {
@@ -258,15 +274,15 @@ function openMenu(id, x, y) {
     button.onclick = () => { closeMenu(); void action(); };
     menu.append(button);
   };
-  menu.append(Object.assign(document.createElement('p'), { textContent: '이 탭과 한 화면에서 보기' }));
+  menu.append(Object.assign(document.createElement('p'), { textContent: t('이 탭과 한 화면에서 보기', 'Split view with this tab') }));
   for (const other of docs.values()) if (other.id !== id) item(other.name, () => setPair(id, other.id));
-  item('다른 파일 열기…', async () => openFiles(await pickFiles(), id));
+  item(t('다른 파일 열기…', 'Open another file…'), async () => openFiles(await pickFiles(), id));
   if (paired(id)) {
-    item(pair.direction === 'side' ? '위아래로 보기' : '좌우로 보기', () => { pair.direction = pair.direction === 'side' ? 'stack' : 'side'; pair.ratio = .5; activate(id); });
-    item('나누기 풀기', () => { pair = null; render(); });
+    item(pair.direction === 'side' ? t('위아래로 보기', 'Stack vertically') : t('좌우로 보기', 'Place side by side'), () => { pair.direction = pair.direction === 'side' ? 'stack' : 'side'; pair.ratio = .5; activate(id); });
+    item(t('나누기 풀기', 'Exit split view'), () => { pair = null; render(); });
   }
-  item('메일에 첨부…', () => openAttachDialog({ docs, active, preselectIds: [id] }));
-  item('탭 닫기', () => closeDoc(id));
+  item(t('메일에 첨부…', 'Attach to mail…'), () => openAttachDialog({ docs, active, preselectIds: [id] }));
+  item(t('탭 닫기', 'Close tab'), () => closeDoc(id));
   document.body.append(menu);
   menu.style.left = `${Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8))}px`;
   menu.style.top = `${Math.min(y, innerHeight - menu.offsetHeight - 8)}px`;
@@ -343,6 +359,15 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
 });
 
 async function boot() {
+  lang = await getLang();
+  applyStaticTexts();
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes.language) {
+      lang = resolveLang(changes.language.newValue);
+      applyStaticTexts();
+      render();
+    }
+  });
   tabId = (await chrome.tabs.getCurrent())?.id;
   const ids = params.getAll('doc');
   for (const id of ids) await addDoc(id, false);

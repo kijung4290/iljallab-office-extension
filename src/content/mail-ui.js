@@ -1,4 +1,5 @@
 import { sharedAccountsOf } from '../page/mail-settings.js';
+import { pick } from '../page/i18n.js';
 
 const css = `
 :host{all:initial;display:inline-block;vertical-align:middle;max-width:100%;--blue:#205db4;--text:#243854;--mute:#58687e;--paper:#f7f9fc;--line:#d9e3f0;--green:#11644a;--mint:#e2f5ed;--shade:#15356019;font:13px/1.45 system-ui,'Malgun Gothic',sans-serif;color:var(--text);letter-spacing:-.2px}
@@ -48,30 +49,32 @@ export function panel(type) {
   return {host,box};
 }
 function addBadge(box, state, options, list) {
-  const {record, local, working, at, team, evidence, selected} = state;
+  const {record, local, working, at, team, evidence, selected, lang} = state;
+  const t = (ko, en) => pick(lang, ko, en);
   if (!options.replies) return;
   if (record) {
-    const label = record.kind === 'manual' ? '답변 완료 · 직접 표시' : '답변 완료';
-    box.append(part('span','✓ '+(list?'답변 완료':label),'status done'));
+    const label = record.kind === 'manual' ? t('답변 완료 · 직접 표시', 'Replied · Manual') : t('답변 완료', 'Replied');
+    box.append(part('span','✓ '+(list ? t('답변 완료', 'Replied') : label),'status done'));
     if (!list) {
       if (options.dates && at) {
-        const time = part('time',new Date(at).toLocaleString('ko-KR',{dateStyle:'medium',timeStyle:'short'}));
+        const time = part('time',new Date(at).toLocaleString(lang === 'en' ? 'en-US' : 'ko-KR',{dateStyle:'medium',timeStyle:'short'}));
         time.dateTime = new Date(at).toISOString();
         box.append(time);
       }
-      box.append(part('small',record.kind==='native'?'메일함에서 확인':team?'공유 기록':local?'이 PC 기록':''));
-      if (evidence?.link) box.append(Object.assign(part('a','보낸 답장 확인'),{href:evidence.link,rel:'noopener',target:'_blank'}));
-      else if (evidence?.outgoing) box.append(button('보낸 답장 확인',() => evidence.outgoing.scrollIntoView({block:'center'})));
+      box.append(part('small',record.kind==='native' ? t('메일함에서 확인', 'Detected in mailbox') : team ? t('공유 기록', 'Shared record') : local ? t('이 PC 기록', 'This PC') : ''));
+      if (evidence?.link) box.append(Object.assign(part('a', t('보낸 답장 확인', 'View sent reply')),{href:evidence.link,rel:'noopener',target:'_blank'}));
+      else if (evidence?.outgoing) box.append(button(t('보낸 답장 확인', 'View sent reply'),() => evidence.outgoing.scrollIntoView({block:'center'})));
     }
   } else if (working || selected) {
-    box.append(part('span',working || (selected==='required'?'답변 필요':'답변 불필요'),'status'));
-  } else if (!list) box.append(part('small','답변 여부 미확인'));
+    box.append(part('span',working || (selected==='required' ? t('답변 필요', 'Needs reply') : t('답변 불필요', 'No reply needed')),'status'));
+  } else if (!list) box.append(part('small', t('답변 여부 미확인', 'Reply status unknown')));
 }
 export function drawMail(info,options,state,actions) {
   const {list,files,zips = [],heading,root} = info;
+  const t = (ko, en) => pick(state.lang, ko, en);
   const nodes = [];
   const {host,box} = panel(list?'list':'bar');
-  if (!list) box.append(part('strong','일잘랩오피스'));
+  if (!list) box.append(part('strong', t('일잘랩오피스', 'Iljallab Office')));
   addBadge(box,state,options,list);
   if (list) {
     if (state.kinds.length) box.append(part('small',state.kinds.join(' · ')));
@@ -85,10 +88,15 @@ export function drawMail(info,options,state,actions) {
   }
   if (options.replies && info.key) {
     const select = document.createElement('select');
-    select.ariaLabel = '답변 상태 변경';
-    select.append(new Option('상태 변경',''),new Option(state.connected?'답변 완료 · 공유':'답변 완료 · 내 PC','manual'),new Option('답변 필요 · 내 PC','required'),
-      new Option('답변 불필요 · 내 PC','skip'),new Option('내 표시 해제','clear'));
-    if (state.connected) select.add(new Option('공유 완료 해제','clearTeam'));
+    select.ariaLabel = t('답변 상태 변경', 'Change reply status');
+    select.append(
+      new Option(t('상태 변경', 'Status'), ''),
+      new Option(state.connected ? t('답변 완료 · 공유', 'Replied · Shared') : t('답변 완료 · 내 PC', 'Replied · Local'), 'manual'),
+      new Option(t('답변 필요 · 내 PC', 'Needs reply · Local'), 'required'),
+      new Option(t('답변 불필요 · 내 PC', 'No reply needed · Local'), 'skip'),
+      new Option(t('내 표시 해제', 'Clear local mark'), 'clear'),
+    );
+    if (state.connected) select.add(new Option(t('공유 완료 해제', 'Clear shared mark'), 'clearTeam'));
     select.onchange = e => {
       const value = select.value;
       select.value = '';
@@ -97,7 +105,7 @@ export function drawMail(info,options,state,actions) {
     box.append(select);
   }
   if (state.warning) box.append(part('small',state.warning));
-  if (options.replies && sharedAccountsOf(options).length && !info.account && info.id) box.append(button('공용 주소 확인',actions.confirm));
+  if (options.replies && sharedAccountsOf(options).length && !info.account && info.id) box.append(button(t('공용 주소 확인', 'Verify shared email'),actions.confirm));
   const controls = part('span','','tools');
   box.append(controls);
   const note = part('span','','error');
@@ -106,21 +114,29 @@ export function drawMail(info,options,state,actions) {
   let waiting = false;
   async function run(items,mode) {
     if (waiting) return;
-    if (!items.length) return show('열 문서를 선택하세요.');
-    if (mode === 'pair' && items.length !== 2) return show('나란히 볼 문서 두 개를 선택하세요.');
+    if (!items.length) return show(t('열 문서를 선택하세요.', 'Select documents to open.'));
+    if (mode === 'pair' && items.length !== 2) return show(t('나란히 볼 문서 두 개를 선택하세요.', 'Select 2 documents for side-by-side view.'));
     waiting = true;
-    show('문서를 준비하고 있습니다…');
+    show(t('문서를 준비하고 있습니다…', 'Preparing document…'));
     try { show(await actions.open(items,mode) || ''); }
-    catch (err) { show(err.message || '메일에서 다시 열어 주세요.'); }
+    catch (err) { show(err.message || t('메일에서 다시 열어 주세요.', 'Please reopen from the email.')); }
     finally { waiting = false; }
   }
   const picked = () => files.filter(f => actions.checked.has(f.fileId));
   if (options.bulk && files.length>1) {
-    const choose = button('선택 열기',() => run(picked(),'open'));
-    const update = () => { choose.textContent = picked().length ? '선택 열기 ('+picked().length+')' : '선택 열기'; };
+    const choose = button(t('선택 열기', 'Open selected'),() => run(picked(),'open'));
+    const update = () => {
+      choose.textContent = picked().length
+        ? t('선택 열기 ('+picked().length+')', 'Open selected ('+picked().length+')')
+        : t('선택 열기', 'Open selected');
+    };
     update();
-    controls.append(part('small','열 수 있는 붙임자료 '+files.length+'개'),button('모두 열기',() => run(files,'open')),choose,
-      button('나란히 열기',() => run(picked().length?picked():files,'pair')));
+    controls.append(
+      part('small', t('열 수 있는 붙임자료 '+files.length+'개', files.length+' supported attachments')),
+      button(t('모두 열기', 'Open all'),() => run(files,'open')),
+      choose,
+      button(t('나란히 열기', 'Split view'),() => run(picked().length?picked():files,'pair')),
+    );
     controls.addEventListener('selectionchange',update);
   }
   if (heading && heading !== root && !heading.closest('a,button')) heading.after(host);
@@ -129,18 +145,18 @@ export function drawMail(info,options,state,actions) {
   for (const f of files) {
     const file = panel('file');
     if (options.bulk && files.length>1) {
-      const check = Object.assign(part('input'),{type:'checkbox',checked:actions.checked.has(f.fileId),ariaLabel:f.name+' 선택'});
+      const check = Object.assign(part('input'),{type:'checkbox',checked:actions.checked.has(f.fileId),ariaLabel:f.name + t(' 선택', ' select')});
       check.onchange = () => {
         if(check.checked) actions.checked.add(f.fileId); else actions.checked.delete(f.fileId);
         controls.dispatchEvent(new Event('selectionchange'));
       };
       file.box.append(check);
     }
-    const open = button('일잘랩 열기',() => run([f],'open'),true);
-    open.ariaLabel = f.name + ' 일잘랩 열기';
+    const open = button(t('일잘랩 열기', 'Open in Iljallab'),() => run([f],'open'),true);
+    open.ariaLabel = f.name + t(' 일잘랩 열기', ' Open in Iljallab');
     file.box.append(open);
-    if (options.preview) file.box.append(button('미리보기',() => run([f],'preview')));
-    file.box.append(button('내려받기',() => run([f],'download')));
+    if (options.preview) file.box.append(button(t('미리보기', 'Preview'),() => run([f],'preview')));
+    file.box.append(button(t('내려받기', 'Download'),() => run([f],'download')));
     if (f.status) file.box.append(part('small','✓ '+f.status));
     if (f.anchor.matches('li,tr,[role=listitem]')) (f.anchor.querySelector('td:last-child')||f.anchor).append(file.host);
     else f.anchor.after(file.host);
@@ -148,9 +164,9 @@ export function drawMail(info,options,state,actions) {
   }
   for (const z of zips) {
     const zipPanel = panel('zip');
-    const openZip = button('압축 풀고 열기', () => run([z], 'zip-open'), true);
-    openZip.ariaLabel = z.name + ' 압축 풀고 열기';
-    zipPanel.box.append(openZip, button('내려받기', () => run([z], 'download')));
+    const openZip = button(t('압축 풀고 열기', 'Unzip & Open'), () => run([z], 'zip-open'), true);
+    openZip.ariaLabel = z.name + t(' 압축 풀고 열기', ' Unzip & Open');
+    zipPanel.box.append(openZip, button(t('내려받기', 'Download'), () => run([z], 'download')));
     if (z.anchor.matches('li,tr,[role=listitem]')) (z.anchor.querySelector('td:last-child') || z.anchor).append(zipPanel.host);
     else z.anchor.after(zipPanel.host);
     nodes.push(zipPanel.host);

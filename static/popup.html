@@ -2,63 +2,68 @@
 <html lang="ko">
 <head><meta charset="utf-8"><title>일잘랩오피스</title><link rel="stylesheet" href="style.css"><script type="module" src="popup.js"></script></head>
 <body class="popup">
-  <header><img src="icons/48.png" alt="" width="28" height="28"><strong>일잘랩오피스</strong><small>v0.4.1</small></header>
+  <header>
+    <img src="icons/48.png" alt="" width="28" height="28">
+    <strong id="brand-title">일잘랩오피스</strong>
+    <small>v0.5.0</small>
+    <button id="lang-toggle" class="lang-pill" type="button" title="Switch language">EN</button>
+  </header>
   <button id="open-here" class="button primary" type="button" hidden>지금 보는 문서 고치기</button>
   <button id="open-file" class="button" type="button">내 컴퓨터의 파일 열기 (문서·ZIP)</button>
   <nav aria-label="설정 분류">
-    <button data-page="mail" aria-pressed="true">붙임자료</button>
-    <button data-page="zip">ZIP 풀기 <span id="zip-badge" class="nav-badge" hidden></span></button>
-    <button data-page="reply">답변 관리</button>
-    <button data-page="save">저장·설정</button>
+    <button data-page="mail" aria-pressed="true"><span id="nav-mail">붙임자료</span></button>
+    <button data-page="zip"><span id="nav-zip">ZIP 풀기</span> <span id="zip-badge" class="nav-badge" hidden></span></button>
+    <button data-page="reply"><span id="nav-reply">답변 관리</span></button>
+    <button data-page="save"><span id="nav-save">저장·설정</span></button>
   </nav>
   <section id="mail">
-    <label class="switch">파일 옆에 일잘랩 열기<input type="checkbox" role="switch" id="mailButtons"></label>
-    <label class="switch">ZIP 옆에 압축 풀고 열기<input type="checkbox" role="switch" id="zipMailButton"></label>
-    <label class="switch">모두 열기·선택·나란히 보기<input type="checkbox" role="switch" id="bulk"></label>
-    <label class="switch">미리보기<input type="checkbox" role="switch" id="preview"></label>
-    <label class="switch">내 문서 작업 상태 표시<input type="checkbox" role="switch" id="fileHistory"></label>
-    <fieldset id="formats"><legend>열 수 있는 문서</legend></fieldset>
-    <label class="switch">내려받을 때 자동으로 열기<input id="open-downloads" type="checkbox" role="switch"></label>
-    <label class="switch">열린 편집기에 탭으로 모으기<input id="one-tab" type="checkbox" role="switch"></label>
+    <label class="switch"><span id="lbl-mailButtons">파일 옆에 일잘랩 열기</span><input type="checkbox" role="switch" id="mailButtons"></label>
+    <label class="switch"><span id="lbl-zipMailButton">ZIP 옆에 압축 풀고 열기</span><input type="checkbox" role="switch" id="zipMailButton"></label>
+    <label class="switch"><span id="lbl-bulk">모두 열기·선택·나란히 보기</span><input type="checkbox" role="switch" id="bulk"></label>
+    <label class="switch"><span id="lbl-preview">미리보기</span><input type="checkbox" role="switch" id="preview"></label>
+    <label class="switch"><span id="lbl-fileHistory">내 문서 작업 상태 표시</span><input type="checkbox" role="switch" id="fileHistory"></label>
+    <fieldset id="formats"><legend id="leg-formats">열 수 있는 문서</legend></fieldset>
+    <label class="switch"><span id="lbl-open-downloads">내려받을 때 자동으로 열기</span><input id="open-downloads" type="checkbox" role="switch"></label>
+    <label class="switch"><span id="lbl-one-tab">열린 편집기에 탭으로 모으기</span><input id="one-tab" type="checkbox" role="switch"></label>
   </section>
   <section id="zip" hidden>
     <div class="zip-head">
-      <label class="switch">ZIP 자동 압축 풀기<input type="checkbox" role="switch" id="zipEnabled"></label>
+      <label class="switch"><span id="lbl-zipEnabled">ZIP 자동 압축 풀기</span><input type="checkbox" role="switch" id="zipEnabled"></label>
       <p id="zip-status" class="zip-status"></p>
     </div>
     <div id="zip-setup" class="zip-setup" role="alert" hidden>
-      <strong>처음 한 번만 켜 주세요</strong>
-      <p>받은 ZIP을 자동으로 풀려면 확장 설정에서 <b>파일 URL에 대한 액세스 허용</b>을 켜야 합니다. (메일의 ‘압축 풀고 열기’는 이 설정 없이도 됩니다.)</p>
+      <strong id="zip-setup-title">처음 한 번만 켜 주세요</strong>
+      <p id="zip-setup-desc">받은 ZIP을 자동으로 풀려면 확장 설정에서 <b>파일 URL에 대한 액세스 허용</b>을 켜야 합니다. (메일의 ‘압축 풀고 열기’는 이 설정 없이도 됩니다.)</p>
       <button id="zip-open-settings" class="button primary" type="button">설정 화면 열기</button>
     </div>
     <div id="zip-pause-bar" class="zip-bar" hidden></div>
     <div id="zip-site-bar" class="zip-bar" hidden></div>
     <div id="zip-waiting-wrap" class="zip-block" hidden>
-      <div class="zip-block-head"><strong>확인을 기다리는 파일</strong></div>
+      <div class="zip-block-head"><strong id="zip-waiting-title">확인을 기다리는 파일</strong></div>
       <ul id="zip-waiting" class="zip-cards"></ul>
     </div>
     <div id="zip-history-wrap" class="zip-block" hidden>
-      <div class="zip-block-head"><strong>최근 ZIP 기록</strong><button id="zip-clear" class="link-button" type="button">기록 지우기</button></div>
+      <div class="zip-block-head"><strong id="zip-history-title">최근 ZIP 기록</strong><button id="zip-clear" class="link-button" type="button">기록 지우기</button></div>
       <ul id="zip-history" class="zip-list"></ul>
     </div>
     <p id="zip-empty" class="zip-empty">크롬에서 ZIP 파일을 내려받으면 여기에서 풀기 상태와 기록을 확인할 수 있습니다.</p>
     <details class="zip-details">
-      <summary>ZIP 세부 설정</summary>
+      <summary id="zip-details-summary">ZIP 세부 설정</summary>
       <div class="zip-radios">
-        <label><input type="radio" name="zipMode" value="auto"> 바로 풀기</label>
-        <label><input type="radio" name="zipMode" value="ask"> 확인하고 풀기</label>
+        <label><input type="radio" name="zipMode" value="auto"> <span id="lbl-zipMode-auto">바로 풀기</span></label>
+        <label><input type="radio" name="zipMode" value="ask"> <span id="lbl-zipMode-ask">확인하고 풀기</span></label>
       </div>
-      <label class="switch">알아서 폴더 정리<input type="checkbox" role="switch" id="zipSmartFolder"></label>
-      <label class="switch">ZIP 속 문서도 바로 열기<input type="checkbox" role="switch" id="zipOpenDocs"></label>
-      <label class="switch" id="zipAskRiskyRow">실행 파일이 있으면 먼저 묻기<input type="checkbox" role="switch" id="zipAskRisky"></label>
-      <label class="switch">풀고 나면 압축 파일 지우기<input type="checkbox" role="switch" id="zipRemove"></label>
-      <label class="switch">풀고 나면 폴더 바로 열기<input type="checkbox" role="switch" id="zipAutoOpen"></label>
-      <label class="switch">완료 알림<input type="checkbox" role="switch" id="zipNotify"></label>
+      <label class="switch"><span id="lbl-zipSmartFolder">알아서 폴더 정리</span><input type="checkbox" role="switch" id="zipSmartFolder"></label>
+      <label class="switch"><span id="lbl-zipOpenDocs">ZIP 속 문서도 바로 열기</span><input type="checkbox" role="switch" id="zipOpenDocs"></label>
+      <label class="switch" id="zipAskRiskyRow"><span id="lbl-zipAskRisky">실행 파일이 있으면 먼저 묻기</span><input type="checkbox" role="switch" id="zipAskRisky"></label>
+      <label class="switch"><span id="lbl-zipRemove">풀고 나면 압축 파일 지우기</span><input type="checkbox" role="switch" id="zipRemove"></label>
+      <label class="switch"><span id="lbl-zipAutoOpen">풀고 나면 폴더 바로 열기</span><input type="checkbox" role="switch" id="zipAutoOpen"></label>
+      <label class="switch"><span id="lbl-zipNotify">완료 알림</span><input type="checkbox" role="switch" id="zipNotify"></label>
       <div class="zip-site-rule">
-        <span class="zip-sub-label">사이트 규칙</span>
+        <span id="lbl-zipSiteRule" class="zip-sub-label">사이트 규칙</span>
         <div class="zip-radios">
-          <label><input type="radio" name="zipSiteRule" value="exclude"> 제외할 사이트만 건너뛰기</label>
-          <label><input type="radio" name="zipSiteRule" value="include"> 믿는 사이트만 바로 풀기</label>
+          <label><input type="radio" name="zipSiteRule" value="exclude"> <span id="lbl-zipRule-exclude">제외할 사이트만 건너뛰기</span></label>
+          <label><input type="radio" name="zipSiteRule" value="include"> <span id="lbl-zipRule-include">믿는 사이트만 바로 풀기</span></label>
         </div>
         <div id="zip-excluded-wrap">
           <textarea id="zipExcluded" rows="2" placeholder="예: example.com" aria-label="제외할 사이트"></textarea>
@@ -70,17 +75,18 @@
     </details>
   </section>
   <section id="reply" hidden>
-    <label class="switch">메일에 답변 상태 표시<input type="checkbox" role="switch" id="replies"></label>
-    <label class="switch">메일 목록에 상태와 문서 형식 표시<input type="checkbox" role="switch" id="list"></label>
-    <label class="switch">답변 날짜와 시각 표시<input type="checkbox" role="switch" id="dates"></label>
-    <fieldset id="providers"><legend>사용할 웹메일</legend></fieldset>
-    <p>공용메일에서 확인되는 답장은 다른 직원의 PC에도 표시됩니다. 직접 표시한 완료 기록은 같은 공유 폴더를 연결한 PC에서 볼 수 있습니다.</p>
+    <label class="switch"><span id="lbl-replies">메일에 답변 상태 표시</span><input type="checkbox" role="switch" id="replies"></label>
+    <label class="switch"><span id="lbl-list">메일 목록에 상태와 문서 형식 표시</span><input type="checkbox" role="switch" id="list"></label>
+    <label class="switch"><span id="lbl-dates">답변 날짜와 시각 표시</span><input type="checkbox" role="switch" id="dates"></label>
+    <fieldset id="providers"><legend id="leg-providers">사용할 웹메일</legend></fieldset>
+    <p id="reply-help">공용메일에서 확인되는 답장은 다른 직원의 PC에도 표시됩니다. 직접 표시한 완료 기록은 같은 공유 폴더를 연결한 PC에서 볼 수 있습니다.</p>
     <button id="team" class="button" type="button">공유 폴더 설정</button>
   </section>
   <section id="save" hidden>
-    <label class="field">기관명<input id="organization" maxlength="70" placeholder="기관명 입력" type="text"></label>
-    <label class="field">PC에 저장할 때<select id="savePattern"></select></label>
-    <label class="field">메일에 첨부할 때<select id="attachPattern"></select></label>
+    <label class="field"><span id="lbl-language">언어 / Language</span><select id="language"></select></label>
+    <label class="field"><span id="lbl-organization">기관명</span><input id="organization" maxlength="70" placeholder="기관명 입력" type="text"></label>
+    <label class="field"><span id="lbl-savePattern">PC에 저장할 때</span><select id="savePattern"></select></label>
+    <label class="field"><span id="lbl-attachPattern">메일에 첨부할 때</span><select id="attachPattern"></select></label>
     <p id="example"></p>
     <footer><button class="button" id="erase" type="button">내 기록 삭제</button><button class="button" id="reset" type="button">설정 초기화</button></footer>
   </section>

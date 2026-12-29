@@ -1,5 +1,6 @@
 import { extensionOf, safeName, isSupported } from '../page/formats.js';
 import { digest } from '../page/mail-settings.js';
+import { pick } from '../page/i18n.js';
 
 // 본문, 인용문, 작성창 안의 요소는 메일 서비스가 제공하는 도구로 취급하지 않습니다.
 const BODY = '.mail_body, .mailBody, .mail_view_body, .mail_view_contents, .read_body, .message-body, .tx-content-container, .a3s, .gmail_quote, [data-message-body], [data-testid="message-body"], [aria-label="Message body"], blockquote, [contenteditable="true"]';
@@ -24,12 +25,20 @@ const ROW = '[data-attachment], [data-attachment-id], [download_url], .aQy, li, 
 const NAME = '[download], [data-filename], [data-file-name], [download_url], .aV3, .file_name, .filename, .name_file, .txt_name, .tit_file, .link_file, [title], [aria-label], a, button, [role="button"], span, strong';
 const sentFlag = /^(답장함|답장했음|답장한 메일|답장 완료|답장한 메일입니다|답장을 보낸 메일입니다|회신함|회신 완료|회신한 메일|회신한 메일입니다|replied|answered|you replied to this message)[.!]?$/i;
 let confirmed = '';
-export async function confirmAddress(accounts) {
+export async function confirmAddress(accounts, lang = 'ko') {
   const list = Array.isArray(accounts) ? accounts : (accounts ? [accounts] : []);
-  const value = prompt('이 탭에 로그인한 공용메일 주소를 입력하세요. 등록한 공용메일 주소 중 하나와 일치할 때만 이 탭에서 공유합니다. 비밀번호는 입력하지 마세요.')?.trim().toLowerCase();
+  const value = prompt(pick(
+    lang,
+    '이 탭에 로그인한 공용메일 주소를 입력하세요. 등록한 공용메일 주소 중 하나와 일치할 때만 이 탭에서 공유합니다. 비밀번호는 입력하지 마세요.',
+    'Enter the shared mailbox address signed in on this tab. Sync runs only when it matches one of your registered addresses. Do not enter a password.',
+  ))?.trim().toLowerCase();
   if (!value) return;
   if (!value.includes('@') || !list.includes(await digest(value))) {
-    alert('공유 폴더에 등록한 공용메일 주소와 일치하지 않습니다.');
+    alert(pick(
+      lang,
+      '공유 폴더에 등록한 공용메일 주소와 일치하지 않습니다.',
+      'This email does not match any shared mailbox address registered for your shared folder.',
+    ));
     return;
   }
   confirmed = value;

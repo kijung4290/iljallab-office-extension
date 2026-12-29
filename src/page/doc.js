@@ -3,8 +3,32 @@ import { ask } from './ask.js';
 import { putDoc, getDoc } from './store.js';
 import { settings, patternedName, fileKey } from './mail-settings.js';
 import { EDITOR_OF, MIME, extensionOf, matchesFormat, safeName } from './formats.js';
+import { applyDocumentLang, getLang, pick, resolveLang } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
+let lang = 'ko';
+const t = (ko, en) => pick(lang, ko, en);
+
+function applyStaticTexts() {
+  applyDocumentLang(lang);
+  const cmdLabels = {
+    open: t('열기', 'Open'),
+    print: t('인쇄', 'Print'),
+    'save-as': t('다른 이름으로 저장', 'Save as'),
+    save: t('저장', 'Save'),
+  };
+  for (const [cmd, label] of Object.entries(cmdLabels)) {
+    const btn = document.querySelector(`.bar [data-command="${cmd}"]`);
+    if (btn) btn.textContent = label;
+  }
+  const h1 = document.querySelector('.start h1');
+  if (h1) h1.textContent = t('일잘랩오피스', 'Iljallab Office');
+  const dropP = document.querySelector('.drop p');
+  if (dropP) dropP.textContent = t('PDF, HWP, HWPX, XLSX 파일을 여기에 끌어 놓으세요.', 'Drop PDF, HWP, HWPX, XLSX, or ZIP files here.');
+  const dropBtn = document.querySelector('.drop [data-command="open"]');
+  if (dropBtn) dropBtn.textContent = t('파일 열기', 'Open file');
+  if (doc) $('origin').textContent = doc.origin ? t(`${doc.origin}에서 받음`, `From ${doc.origin}`) : '';
+}
 const params = new URLSearchParams(location.search);
 const { workspace } = window.parent;
 const DIRTY = { 'hwp:dirty-changed': Boolean, 'pdf:dirty-changed': Boolean, 'workbook:pending-edits': (count) => count > 0 };
@@ -151,9 +175,9 @@ const asks = {
       await keepOriginal(heldOriginal.path, heldOriginal.bytes);
       heldOriginal = null;
     }
-    setStatus('저장하는 중');
+    setStatus(t('저장하는 중', 'Saving…'));
     let saved = false;
-    try { saved = await writeTo(handle, bytes); } finally { if (!saved) setStatus(isDirty() ? '저장 안 됨' : ''); }
+    try { saved = await writeTo(handle, bytes); } finally { if (!saved) setStatus(isDirty() ? t('저장 안 됨', 'Unsaved') : ''); }
     if (!saved) return false;
     targets.set(path, handle);
     // 새로고침해도 저장한 내용이 열리게 합니다. 다른 형식으로 내보낸 파일은 지금 문서가 아닙니다.
@@ -166,7 +190,7 @@ const asks = {
       if (doc.fileId && (await settings()).fileHistory) await chrome.storage.local.set({[fileKey(doc.fileId)]:{kind:'saved',at:Date.now()}});
       showName();
     }
-    setStatus('저장됨');
+    setStatus(t('저장됨', 'Saved'));
     return true;
   },
   async pickSave({ name, filters }) {
@@ -219,7 +243,9 @@ function setDirty(value) {
   if (value) modified = true;
   if (editorDirty === value) return;
   editorDirty = value;
-  if (isDirty()) { if (value) setStatus('저장 안 됨'); } else if ($('status').textContent === '저장 안 됨') setStatus('');
+  const unsavedLabel = t('저장 안 됨', 'Unsaved');
+  if (isDirty()) { if (value) setStatus(unsavedLabel); }
+  else if ($('status').textContent === '저장 안 됨' || $('status').textContent === 'Unsaved') setStatus('');
   showName();
 }
 function showName() {
@@ -254,7 +280,7 @@ async function exportBytes() {
 
 window.docApi = {
   exportBytes,
-  markAttached(status = '메일에 첨부됨') { setStatus(isDirty() ? `${status} · PC에는 저장 안 됨` : status); },
+  markAttached(status = t('메일에 첨부됨', 'Attached to mail')) { setStatus(isDirty() ? `${status} · ${t('PC에는 저장 안 됨', 'Not saved to PC')}` : status); },
 };
 function showStart(message = '') {
   document.body.dataset.state = 'start';
@@ -289,20 +315,28 @@ async function pickAndOpen() {
 }
 
 async function boot() {
+  lang = await getLang();
+  applyStaticTexts();
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes.language) {
+      lang = resolveLang(changes.language.newValue);
+      applyStaticTexts();
+    }
+  });
   const id = params.get('doc');
   const stored = id ? await getDoc(id) : null;
   if (!stored) {
-    showStart(params.get('message') ?? (id ? '닫은 문서는 남겨 두지 않습니다. 메일에서 다시 열거나 파일을 골라 주세요.' : ''));
+    showStart(params.get('message') ?? (id ? t('닫은 문서는 남겨 두지 않습니다. 메일에서 다시 열거나 파일을 골라 주세요.', 'Closed documents are not kept. Reopen from your email or pick a local file.') : ''));
     return;
   }
   const extension = extensionOf(stored.name);
-  if (!matchesFormat(stored.bytes, extension)) { showStart(`'${stored.name}'의 내용이 ${extension.toUpperCase()} 문서가 아닙니다.`); return; }
+  if (!matchesFormat(stored.bytes, extension)) { showStart(t(`'${stored.name}'의 내용이 ${extension.toUpperCase()} 문서가 아닙니다.`, `'${stored.name}' is not a valid ${extension.toUpperCase()} document.`)); return; }
   doc = stored;
   editor = EDITOR_OF[extension];
   initialName = doc.name;
   document.body.dataset.state = 'editor';
   document.body.dataset.editor = editor;
-  $('origin').textContent = doc.origin ? `${doc.origin}에서 받음` : '';
+  $('origin').textContent = doc.origin ? t(`${doc.origin}에서 받음`, `From ${doc.origin}`) : '';
   showName();
   if (doc.handle) targets.set(`/docs/${doc.name}`, doc.handle);
 

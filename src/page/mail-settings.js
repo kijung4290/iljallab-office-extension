@@ -1,7 +1,9 @@
 import { EXTENSIONS, safeName } from './formats.js';
 
 export const PROVIDERS = { daum: '다음·한메일', naver: '네이버', gmail: 'Gmail', outlook: 'Outlook' };
+export const PROVIDERS_EN = { daum: 'Daum/Hanmail', naver: 'Naver', gmail: 'Gmail', outlook: 'Outlook' };
 export const DEFAULTS = {
+  language: 'auto',
   openDownloads: true, formats: EXTENSIONS, oneTab: true,
   providers: Object.keys(PROVIDERS), mailButtons: true, bulk: true, preview: true, fileHistory: true,
   replies: true, list: true, dates: true, organization: '', savePattern: 'original', attachPattern: 'original',

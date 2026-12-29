@@ -3,9 +3,13 @@
 <head><meta charset="utf-8"><title>공용메일 연결 · 일잘랩오피스</title><link rel="stylesheet" href="style.css"><script type="module" src="team.js"></script></head>
 <body class="team">
 <main>
-  <header><img src="icons/48.png" alt="" width="32" height="32"> 일잘랩오피스</header>
-  <h1>답변 완료 기록 공유</h1>
-  <p>같은 공용메일에서 확인되는 답장 표시는 연결 없이도 보입니다. 웹메일에 표시가 남지 않는 경우에는 직원 모두가 같은 내부 공유 폴더를 선택하세요.</p>
+  <header>
+    <img src="icons/48.png" alt="" width="32" height="32">
+    <span id="team-brand">일잘랩오피스</span>
+    <button id="lang-toggle" class="lang-pill" type="button" style="margin-left:auto">EN</button>
+  </header>
+  <h1 id="team-title">답변 완료 기록 공유</h1>
+  <p id="team-intro">같은 공용메일에서 확인되는 답장 표시는 연결 없이도 보입니다. 웹메일에 표시가 남지 않는 경우에는 직원 모두가 같은 내부 공유 폴더를 선택하세요.</p>
   <section class="team-box" aria-labelledby="account-heading">
     <div class="team-box-head">
       <label id="account-heading" for="account">공용메일 주소</label>
@@ -19,14 +23,14 @@
     <ul id="account-list" class="team-accounts" hidden></ul>
     <p id="account-empty" class="team-empty">등록된 공용메일 주소가 없습니다. 여러 공용메일을 추가해 하나의 공유 폴더에 함께 연결할 수 있습니다.</p>
   </section>
-  <p>현재 로그인한 주소가 위 목록에 있을 때만 공유합니다. <strong>답변 완료와 해제 기록</strong>에는 계정과 메일을 조합한 해시 코드와 처리 방식, 시각만 들어가므로 같은 폴더에서도 메일함이 서로 섞이지 않습니다.</p>
-  <p>직원만 접근할 수 있는 내부 공유 드라이브의 전용 빈 폴더를 사용하세요. 개인 폴더를 고르면 다른 PC에서 보이지 않습니다.</p>
+  <p id="team-privacy">현재 로그인한 주소가 위 목록에 있을 때만 공유합니다. <strong>답변 완료와 해제 기록</strong>에는 계정과 메일을 조합한 해시 코드와 처리 방식, 시각만 들어가므로 같은 폴더에서도 메일함이 서로 섞이지 않습니다.</p>
+  <p id="team-folder-tip">직원만 접근할 수 있는 내부 공유 드라이브의 전용 빈 폴더를 사용하세요. 개인 폴더를 고르면 다른 PC에서 보이지 않습니다.</p>
   <div id="connection" role="status"></div>
   <div class="team-actions">
     <button id="connect" class="button primary" type="button">공유 폴더 선택</button>
     <button id="grant" class="button" type="button" hidden>권한 다시 허용</button>
     <button id="disconnect" class="button" type="button" hidden>이 PC 연결 해제</button>
   </div>
-  <p>연결을 해제하거나 개인 기록을 지워도 공유 폴더의 기존 기록은 남습니다.</p>
+  <p id="team-note">연결을 해제하거나 개인 기록을 지워도 공유 폴더의 기존 기록은 남습니다.</p>
 </main>
 </body></html>

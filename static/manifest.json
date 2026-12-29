@@ -1,18 +1,19 @@
 {
   "manifest_version": 3,
-  "name": "일잘랩오피스 바로 열기",
-  "version": "0.4.1",
+  "default_locale": "ko",
+  "name": "__MSG_appName__",
+  "version": "0.5.0",
   "content_scripts": [{
     "matches": ["https://mail.daum.net/*","https://mail.kakao.com/*","https://mail.naver.com/*","https://mail.google.com/*","https://outlook.live.com/*","https://outlook.office.com/*","https://outlook.office365.com/*"],
     "js": ["mail.js"],
     "run_at": "document_idle"
   }],
-  "description": "메일과 웹페이지의 PDF·HWP·HWPX·XLSX·ZIP을 크롬에서 바로 열고 고치며, 받은 ZIP 압축을 자동으로 풀어 줍니다. 모든 파일은 내 컴퓨터 안에서만 처리합니다.",
+  "description": "__MSG_appDescription__",
   "minimum_chrome_version": "122",
   "permissions": ["activeTab", "alarms", "downloads", "downloads.ui", "notifications", "offscreen", "storage", "contextMenus", "scripting"],
   "host_permissions": ["<all_urls>", "file:///*"],
   "background": { "service_worker": "background.js", "type": "module" },
-  "action": { "default_popup": "popup.html", "default_icon": { "16": "icons/16.png", "48": "icons/48.png" } },
+  "action": { "default_popup": "popup.html", "default_title": "__MSG_appName__", "default_icon": { "16": "icons/16.png", "48": "icons/48.png" } },
   "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" },
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; connect-src 'self' https: http: data: blob: file:; frame-src 'self' blob:"

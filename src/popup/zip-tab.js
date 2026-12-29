@@ -1,4 +1,5 @@
-import { ZIP_DEFAULTS, formatRemaining, formatSize, parseSites } from '../zip/settings.js';
+import { ZIP_DEFAULTS, formatSize, parseSites } from '../zip/settings.js';
+import { formatRemainingText, pick, resolveLang } from '../page/i18n.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -42,22 +43,29 @@ function isRiskyPath(entry, path) {
   return Array.isArray(entry.risky) && entry.risky.includes(base);
 }
 
-function statusText(prefs, waiting) {
-  if (!prefs.zipEnabled) return '자동 압축 풀기가 꺼져 있습니다';
-  if ((prefs.zipPausedUntil || 0) > Date.now()) return `${formatRemaining(prefs.zipPausedUntil)} 동안 잠시 멈춰 있습니다`;
-  if (waiting) return `확인할 ZIP 파일이 ${waiting}개 있습니다`;
-  if (prefs.zipMode === 'ask') return 'ZIP을 받으면 확인 목록에 올립니다';
-  if (prefs.zipSiteRule === 'include') return '믿는 사이트만 바로 풉니다';
-  return 'ZIP을 받으면 바로 풉니다';
+function statusText(prefs, waiting, lang) {
+  const t = (ko, en) => pick(lang, ko, en);
+  if (!prefs.zipEnabled) return t('자동 압축 풀기가 꺼져 있습니다', 'Auto-extract is turned off');
+  if ((prefs.zipPausedUntil || 0) > Date.now()) {
+    return t(
+      `${formatRemainingText(prefs.zipPausedUntil, lang)} 동안 잠시 멈춰 있습니다`,
+      `Paused for ${formatRemainingText(prefs.zipPausedUntil, lang)}`,
+    );
+  }
+  if (waiting) return t(`확인할 ZIP 파일이 ${waiting}개 있습니다`, `${waiting} ZIP archive(s) waiting for confirmation`);
+  if (prefs.zipMode === 'ask') return t('ZIP을 받으면 확인 목록에 올립니다', 'Downloaded ZIPs wait for your confirmation');
+  if (prefs.zipSiteRule === 'include') return t('믿는 사이트만 바로 풉니다', 'Auto-extracting from trusted sites only');
+  return t('ZIP을 받으면 바로 풉니다', 'Downloaded ZIPs are extracted automatically');
 }
 
-function renderWaitingItem(entry) {
+function renderWaitingItem(entry, lang) {
+  const t = (ko, en) => pick(lang, ko, en);
   const item = el('li', '', 'zip-card');
   item.append(el('strong', entry.name, 'zip-file-name'));
   const extra = [
-    entry.inspected && [`파일 ${entry.files}개 · ${formatSize(entry.bytes)}`, 'blue'],
-    entry.docCount > 0 && [`문서 ${entry.docCount}개`, 'green'],
-    entry.locked && ['암호 걸림', 'yellow'],
+    entry.inspected && [t(`파일 ${entry.files}개 · ${formatSize(entry.bytes)}`, `${entry.files} files · ${formatSize(entry.bytes)}`), 'blue'],
+    entry.docCount > 0 && [t(`문서 ${entry.docCount}개`, `${entry.docCount} docs`), 'green'],
+    entry.locked && [t('암호 걸림', 'Password'), 'yellow'],
   ];
   item.append(badges(...extra));
 
@@ -68,7 +76,10 @@ function renderWaitingItem(entry) {
 
   if (hasRisky) {
     const danger = el('div', '', 'zip-danger');
-    danger.append(el('strong', `실행될 수 있는 파일: ${(entry.risky || []).join(', ')}`), el('span', '보낸 사람을 확인할 수 없으면 풀지 말고 지우세요.'));
+    danger.append(
+      el('strong', t(`실행될 수 있는 파일: ${(entry.risky || []).join(', ')}`, `Executable files: ${(entry.risky || []).join(', ')}`)),
+      el('span', t('보낸 사람을 확인할 수 없으면 풀지 말고 지우세요.', 'Do not extract if you cannot verify the sender.')),
+    );
     item.append(danger);
   }
 
@@ -80,9 +91,9 @@ function renderWaitingItem(entry) {
   if (entry.inspected && names.length) {
     if (selectable) {
       const pickBar = el('div', '', 'zip-pick-bar');
-      countLabel = el('span', `선택 ${names.length} / ${names.length}개`);
+      countLabel = el('span', t(`선택 ${names.length} / ${names.length}개`, `Selected ${names.length} / ${names.length}`));
       const links = el('div', '', 'zip-pick-links');
-      const allBtn = el('button', '모두 선택', 'link-button');
+      const allBtn = el('button', t('모두 선택', 'Select all'), 'link-button');
       allBtn.type = 'button';
       allBtn.onclick = () => {
         const allChecked = checkboxes.every((cb) => cb.checked);
@@ -91,7 +102,7 @@ function renderWaitingItem(entry) {
       };
       links.append(allBtn);
       if (hasSafe) {
-        const safeBtn = el('button', '안전한 것만', 'link-button');
+        const safeBtn = el('button', t('안전한 것만', 'Safe only'), 'link-button');
         safeBtn.type = 'button';
         safeBtn.onclick = () => {
           checkboxes.forEach((cb) => { cb.checked = cb.dataset.risky !== '1'; });
@@ -115,7 +126,7 @@ function renderWaitingItem(entry) {
         cb.onchange = syncSelection;
         checkboxes.push(cb);
         const span = el('span', name);
-        if (risky) span.append(el('em', '실행', 'zip-risk-tag'));
+        if (risky) span.append(el('em', t('실행', 'EXEC'), 'zip-risk-tag'));
         row.append(cb, span);
         li.append(row);
       } else {
@@ -123,7 +134,7 @@ function renderWaitingItem(entry) {
       }
       list.append(li);
     }
-    if (entry.files > names.length) list.append(el('li', `… 외 ${entry.files - names.length}개`));
+    if (entry.files > names.length) list.append(el('li', t(`… 외 ${entry.files - names.length}개`, `… and ${entry.files - names.length} more`)));
     item.append(list);
   }
 
@@ -147,63 +158,73 @@ function renderWaitingItem(entry) {
 
   if (entry.docCount > 0) {
     actions.append(actionBtn(
-      `문서 바로 열기 (${entry.docCount}개)`,
+      t(`문서 바로 열기 (${entry.docCount}개)`, `Open docs (${entry.docCount})`),
       () => chrome.runtime.sendMessage({ type: 'zip-open-docs', id: entry.id, only: getSelection().only }),
       'primary',
     ));
   }
 
   let mainBtn;
-  const dismiss = actionBtn('풀지 않기', { type: 'zip-dismiss', id: entry.id });
+  const dismiss = actionBtn(t('풀지 않기', 'Skip'), { type: 'zip-dismiss', id: entry.id });
   if (hasSafe) {
     actions.append(actionBtn(
-      entry.locked ? `안전한 파일만 암호 (${safeCount}개)` : `안전한 파일만 풀기 (${safeCount}개)`,
+      entry.locked
+        ? t(`안전한 파일만 암호 (${safeCount}개)`, `Unlock safe only (${safeCount})`)
+        : t(`안전한 파일만 풀기 (${safeCount}개)`, `Extract safe only (${safeCount})`),
       { type: extractType, id: entry.id, skipRisky: true },
       entry.docCount > 0 ? '' : 'primary',
     ));
-    mainBtn = actionBtn(entry.locked ? '모두 풀기(암호)' : '모두 풀기', runExtract);
+    mainBtn = actionBtn(
+      entry.locked ? t('모두 풀기(암호)', 'Extract all (Password)') : t('모두 풀기', 'Extract all'),
+      runExtract,
+    );
     actions.append(mainBtn, dismiss);
   } else if (hasRisky) {
-    mainBtn = actionBtn(entry.locked ? '믿고 암호 입력' : '믿고 풀기', runExtract);
+    mainBtn = actionBtn(entry.locked ? t('믿고 암호 입력', 'Trust & enter password') : t('믿고 풀기', 'Trust & extract'), runExtract);
     actions.append(dismiss, mainBtn);
   } else {
-    mainBtn = actionBtn(entry.locked ? '암호 입력' : '압축 풀기', runExtract, entry.docCount > 0 ? '' : 'primary');
+    mainBtn = actionBtn(entry.locked ? t('암호 입력', 'Enter password') : t('압축 풀기', 'Extract'), runExtract, entry.docCount > 0 ? '' : 'primary');
     actions.append(mainBtn, dismiss);
   }
 
   function syncSelection() {
     if (!selectable) return;
     const sel = getSelection();
-    countLabel.textContent = `선택 ${sel.selected} / ${checkboxes.length}개`;
+    countLabel.textContent = t(`선택 ${sel.selected} / ${checkboxes.length}개`, `Selected ${sel.selected} / ${checkboxes.length}`);
     mainBtn.disabled = sel.selected === 0;
-    if (sel.selected === 0) mainBtn.textContent = '파일을 선택해 주세요';
-    else if (sel.partial) mainBtn.textContent = entry.locked ? `선택 ${sel.selected}개 암호` : `선택 ${sel.selected}개 풀기`;
-    else mainBtn.textContent = entry.locked ? '암호 입력' : (hasRisky ? '모두 풀기' : '압축 풀기');
+    if (sel.selected === 0) mainBtn.textContent = t('파일을 선택해 주세요', 'Select files');
+    else if (sel.partial) mainBtn.textContent = entry.locked
+      ? t(`선택 ${sel.selected}개 암호`, `Unlock ${sel.selected} selected`)
+      : t(`선택 ${sel.selected}개 풀기`, `Extract ${sel.selected} selected`);
+    else mainBtn.textContent = entry.locked
+      ? t('암호 입력', 'Enter password')
+      : (hasRisky ? t('모두 풀기', 'Extract all') : t('압축 풀기', 'Extract'));
   }
 
   item.append(actions);
   return item;
 }
 
-function renderDoneItem(entry) {
+function renderDoneItem(entry, lang) {
+  const t = (ko, en) => pick(lang, ko, en);
   const item = el('li', '', 'zip-done-row');
   const info = el('div', '', 'zip-done-info');
   info.append(el('span', entry.name, 'zip-file-name'));
   if (entry.ok) {
     info.append(badges(
-      [`파일 ${entry.files}개`, 'blue'],
-      ['풀기 완료', 'green'],
-      entry.partial && ['일부 풀기', 'yellow'],
-      entry.blocked && [`차단 ${entry.blocked}개`, 'red'],
-      entry.kept && ['원본 유지', 'yellow'],
+      [t(`파일 ${entry.files}개`, `${entry.files} files`), 'blue'],
+      [t('풀기 완료', 'Extracted'), 'green'],
+      entry.partial && [t('일부 풀기', 'Partial'), 'yellow'],
+      entry.blocked && [t(`차단 ${entry.blocked}개`, `${entry.blocked} blocked`), 'red'],
+      entry.kept && [t('원본 유지', 'ZIP kept'), 'yellow'],
     ));
   } else {
-    info.append(badges(['풀지 못함', 'red']));
+    info.append(badges([t('풀지 못함', 'Failed'), 'red']));
     if (entry.message) info.append(el('small', entry.message, 'zip-error'));
   }
   item.append(info);
   if (entry.ok && entry.showId !== undefined) {
-    item.append(actionBtn('폴더 열기', { type: 'zip-open', showId: entry.showId }));
+    item.append(actionBtn(t('폴더 열기', 'Open folder'), { type: 'zip-open', showId: entry.showId }));
   }
   return item;
 }
@@ -213,7 +234,9 @@ export function initZipTab() {
   const switches = ['zipEnabled', 'zipSmartFolder', 'zipOpenDocs', 'zipAskRisky', 'zipRemove', 'zipAutoOpen', 'zipNotify'];
 
   async function render() {
-    const prefs = await chrome.storage.local.get({ ...ZIP_DEFAULTS, zipHistory: [] });
+    const prefs = await chrome.storage.local.get({ ...ZIP_DEFAULTS, zipHistory: [], language: 'auto' });
+    const lang = resolveLang(prefs.language);
+    const t = (ko, en) => pick(lang, ko, en);
     for (const key of switches) {
       const box = $(key);
       if (box) box.checked = Boolean(prefs[key]);
@@ -231,7 +254,6 @@ export function initZipTab() {
     if (document.activeElement !== $('zipExcluded')) $('zipExcluded').value = (prefs.zipExcluded || []).join('\n');
     if (document.activeElement !== $('zipTrusted')) $('zipTrusted').value = (prefs.zipTrusted || []).join('\n');
 
-    // 일시 중지 바
     const pauseBar = $('zip-pause-bar');
     pauseBar.hidden = !prefs.zipEnabled;
     pauseBar.replaceChildren();
@@ -239,20 +261,19 @@ export function initZipTab() {
       const paused = (prefs.zipPausedUntil || 0) > Date.now();
       pauseBar.classList.toggle('paused', paused);
       if (paused) {
-        pauseBar.append(el('span', `${formatRemaining(prefs.zipPausedUntil)} 뒤 다시 켜짐`, 'zip-bar-label'));
-        pauseBar.append(actionBtn('지금 켜기', { type: 'zip-resume' }, 'primary'));
+        pauseBar.append(el('span', t(`${formatRemainingText(prefs.zipPausedUntil, lang)} 뒤 다시 켜짐`, `Resumes in ${formatRemainingText(prefs.zipPausedUntil, lang)}`), 'zip-bar-label'));
+        pauseBar.append(actionBtn(t('지금 켜기', 'Resume now'), { type: 'zip-resume' }, 'primary'));
       } else {
-        pauseBar.append(el('span', '잠시 멈추기', 'zip-bar-label'));
+        pauseBar.append(el('span', t('잠시 멈추기', 'Pause auto-extract'), 'zip-bar-label'));
         const group = el('div', '', 'zip-bar-btns');
         group.append(
-          actionBtn('10분', { type: 'zip-pause', minutes: 10 }),
-          actionBtn('1시간', { type: 'zip-pause', minutes: 60 }),
+          actionBtn(t('10분', '10 min'), { type: 'zip-pause', minutes: 10 }),
+          actionBtn(t('1시간', '1 hr'), { type: 'zip-pause', minutes: 60 }),
         );
         pauseBar.append(group);
       }
     }
 
-    // 현재 사이트 빠른 규칙 바
     const siteBar = $('zip-site-bar');
     siteBar.hidden = !currentHost;
     siteBar.replaceChildren();
@@ -263,8 +284,8 @@ export function initZipTab() {
       const label = el('span', currentHost, 'zip-bar-label');
       label.title = currentHost;
       const btnText = trustMode
-        ? (listed ? '믿는 사이트 해제' : '믿는 사이트 추가')
-        : (listed ? '제외 해제' : '이 사이트 제외');
+        ? (listed ? t('믿는 사이트 해제', 'Remove trusted') : t('믿는 사이트 추가', 'Trust this site'))
+        : (listed ? t('제외 해제', 'Unexclude') : t('이 사이트 제외', 'Exclude site'));
       siteBar.append(label, actionBtn(btnText, async () => {
         const next = listed
           ? list.filter((site) => !(currentHost === site || currentHost.endsWith('.' + site)))
@@ -273,16 +294,15 @@ export function initZipTab() {
       }, (!listed && trustMode) ? 'primary' : ''));
     }
 
-    // 대기/기록
     const history = Array.isArray(prefs.zipHistory) ? prefs.zipHistory : [];
     const waiting = history.filter((item) => item.path);
     const done = history.filter((item) => !item.path);
     $('zip-waiting-wrap').hidden = !waiting.length;
     $('zip-history-wrap').hidden = !done.length;
     $('zip-empty').hidden = history.length > 0;
-    $('zip-waiting').replaceChildren(...waiting.map(renderWaitingItem));
-    $('zip-history').replaceChildren(...done.map(renderDoneItem));
-    $('zip-status').textContent = statusText(prefs, waiting.length);
+    $('zip-waiting').replaceChildren(...waiting.map((entry) => renderWaitingItem(entry, lang)));
+    $('zip-history').replaceChildren(...done.map((entry) => renderDoneItem(entry, lang)));
+    $('zip-status').textContent = statusText(prefs, waiting.length, lang);
 
     const badge = $('zip-badge');
     badge.hidden = !waiting.length;
