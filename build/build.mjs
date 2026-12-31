@@ -5,11 +5,11 @@
  *
  * 편집기 화면과 main 모듈은 설치된 일잘랩오피스에서 가져옵니다. 화면은 그대로 쓰고, main 모듈은 Worker에서 돌도록 묶습니다.
  */
-import { build } from 'esbuild';
+import { build, transform } from 'esbuild';
 import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { builtinModules } from 'node:module';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const project = fileURLToPath(new URL('..', import.meta.url));
@@ -89,6 +89,38 @@ const nodeShims = {
 };
 const common = { bundle: true, format: 'iife', target: 'chrome122', logLevel: 'error', legalComments: 'none', absWorkingDir: project, charset: 'utf8' };
 
+/**
+ * 크롬 웹 스토어 심사에서 읽을 수 있게, 편집기 화면의 압축된 코드를 풉니다.
+ * PDF 워커는 압축하지 않은 공식 pdf.js로 바꾸고, 나머지는 줄을 펼칩니다. (v0.5.0이 압축된 PDF 워커 때문에 거절됐습니다.)
+ */
+async function makeReadable(folder) {
+  const files = (await readdir(folder, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile() && /\.m?js$/.test(entry.name)).map((entry) => join(entry.parentPath, entry.name));
+  const version = (text) => /pdfjsVersion = ([\d.]+)/.exec(text)?.[1];
+  for (const path of files) {
+    const name = basename(path);
+    const text = await readFile(path, 'utf8');
+    if (/^pdf\.worker\.min\b/.test(name)) {
+      const source = await readFile(join(project, 'node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs'), 'utf8');
+      if (!version(text) || version(source) !== version(text)) throw new Error(`pdf.js 버전이 편집기와 다릅니다. npm install -D -E pdfjs-dist@${version(text)}을 실행해 주세요.`);
+      const next = `pdf.worker${extname(name)}`;
+      let used = 0;
+      for (const other of files) {
+        if (other === path) continue;
+        const code = await readFile(other, 'utf8');
+        if (!code.includes(name)) continue;
+        await writeFile(other, code.replaceAll(name, next));
+        used += 1;
+      }
+      if (!used) throw new Error('PDF 워커를 부르는 곳을 찾지 못했습니다.');
+      await writeFile(join(dirname(path), next), source);
+      await rm(path);
+    } else if (text.length / text.split('\n').length > 200) {
+      const { code } = await transform(text, { loader: 'js', charset: 'utf8', legalComments: 'inline' });
+      await writeFile(path, code);
+    }
+  }
+}
+
 async function buildEditor(name, { patch, files, fonts = [] }) {
   const source = join(modules, name);
   const main = join(source, 'main', 'index.js');
@@ -96,7 +128,7 @@ async function buildEditor(name, { patch, files, fonts = [] }) {
     ...common,
     entryPoints: [join(project, 'src/worker/main.js')],
     outfile: join(dist, `main-${name}.js`),
-    minify: true, keepNames: true,
+    keepNames: true,
     inject: [join(shims, 'globals.mjs')],
     define: { __dirname: '"/app/out/main"', __filename: '"/app/out/main/index.js"' },
     nodePaths: [join(project, 'node_modules')],
@@ -116,7 +148,6 @@ async function buildEditor(name, { patch, files, fonts = [] }) {
     ...common,
     entryPoints: [join(source, 'preload', 'index.js')],
     outfile: join(dist, 'editors', name, 'preload.js'),
-    minify: true,
     alias: { electron: join(project, 'src/page/electron-renderer.js') },
     define: { 'process.env.GENOFFICE_DEBUG_HOOKS': '""', 'process.platform': '"win32"', 'process.env': '{}', 'process.versions': '{}', 'process.argv': '[]' },
   });
@@ -136,6 +167,7 @@ async function buildEditor(name, { patch, files, fonts = [] }) {
       if (next !== text) await writeFile(path, next);
     }
   }
+  await makeReadable(target);
   const page = join(target, 'index.html');
   let html = (await readFile(page, 'utf8')).replace(/<meta\s+http-equiv="Content-Security-Policy"[^>]*>/, '').replace(/<html lang="[^"]*"/, '<html lang="ko"');
   html = swap(html, '<script type="module"', '<link rel="stylesheet" href="/editor.css">\n    <script src="/frame-keys.js"></script>\n    <script src="./preload.js"></script>\n    <script type="module"', `${name} 화면`);

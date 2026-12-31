@@ -8,7 +8,7 @@
 
 ## 설치
 
-1. 전달받은 `iljallab-office-extension-0.5.0.zip` 또는 [릴리스](https://github.com/kijung4290/iljallab-office-extension/releases/latest)의 설치용 ZIP을 풀어 둡니다. 설치한 뒤에는 그 폴더를 지우거나 옮기지 않습니다.
+1. 전달받은 `iljallab-office-extension-0.5.1.zip` 또는 [릴리스](https://github.com/kijung4290/iljallab-office-extension/releases/latest)의 설치용 ZIP을 풀어 둡니다. 설치한 뒤에는 그 폴더를 지우거나 옮기지 않습니다.
 2. 크롬 주소창에 `chrome://extensions`를 입력합니다.
 3. 오른쪽 위 **개발자 모드**를 켭니다.
 4. **압축해제된 확장 프로그램을 로드**를 누르고 압축을 푼 폴더를 고릅니다. 직접 만들었다면 `dist` 폴더를 고릅니다.
@@ -81,6 +81,7 @@ npm test                   # 설치된 크롬을 임시 프로필로 띄웁니�
 ```
 
 일잘랩오피스를 새 버전으로 올린 뒤 다시 빌드하면 새 편집기가 들어갑니다. 고칠 곳을 찾지 못하면 빌드가 멈춥니다.
+크롬 웹 스토어 심사 기준에 맞춰 코드는 압축하지 않습니다. PDF 워커는 `pdfjs-dist`의 압축하지 않은 공식 파일을 쓰며, 편집기와 버전이 다르면 빌드가 멈추고 맞는 버전을 알려 줍니다.
 엑셀 엔진(`engine/xlsx-engine.wasm`)은 `node engine/build.mjs <이음오피스 v0.13.4 소스>`로 다시 만듭니다. Rust와 `wasm32-wasip1` 대상이 필요합니다.
 
 ## 문의 및 라이선스

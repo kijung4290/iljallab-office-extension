@@ -32,7 +32,7 @@ Supports both **Korean and English** (automatic browser language detection plus 
 
 ## Installation
 
-1. Download `iljallab-office-extension-0.5.0.zip` from [GitHub Releases](https://github.com/kijung4290/iljallab-office-extension/releases/latest) and extract it to a folder.
+1. Download `iljallab-office-extension-0.5.1.zip` from [GitHub Releases](https://github.com/kijung4290/iljallab-office-extension/releases/latest) and extract it to a folder.
 2. Open `chrome://extensions` and turn on **Developer mode**.
 3. Click **Load unpacked** and select the extracted folder (where `manifest.json` is located).
 4. For automatic extraction of regular browser ZIP downloads, enable **Allow access to file URLs** on the extension details page. (Mail **Unzip & Open** and dragging ZIP files into the editor work without this permission.)

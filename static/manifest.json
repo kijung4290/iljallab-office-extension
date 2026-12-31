@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "default_locale": "ko",
   "name": "__MSG_appName__",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "content_scripts": [{
     "matches": ["https://mail.daum.net/*","https://mail.kakao.com/*","https://mail.naver.com/*","https://mail.google.com/*","https://outlook.live.com/*","https://outlook.office.com/*","https://outlook.office365.com/*"],
     "js": ["mail.js"],
